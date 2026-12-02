@@ -70,6 +70,12 @@ export default function SystemHealth({ compact = false }) {
               <p className="text-xs text-dust">Edge calls, last 6 h</p>
               <p className={http.failed > 0 ? "text-red-400" : "text-star"}>{http.failed || 0} failed of {http.checked || 0}</p>
               {http.failed > 0 && <p className="text-xs text-dust">{(http.statuses || []).join(", ")}</p>}
+              {http.blips > 0 && (
+                <p className="text-xs text-amber-400"
+                  title="Supabase couldn't start the function in time. Nothing ran; the next scheduled run did the work.">
+                  + {http.blips} Supabase hiccup{http.blips === 1 ? "" : "s"}, covered by the next run
+                </p>
+              )}
             </div>
             <div>
               <p className="text-xs text-dust">Pushes waiting over 1 h</p>
@@ -91,7 +97,10 @@ export default function SystemHealth({ compact = false }) {
                       {f.function && <span className="text-dust"> → {f.function}</span>}
                       <span className="ml-2 text-dust">{when(f.at)}</span>
                     </p>
-                    <p className="text-red-400">{f.reason}</p>
+                    <p className={f.blip ? "text-amber-400" : "text-red-400"}>{f.reason}</p>
+                    {f.blip && (
+                      <p className="text-dust">A one-off Supabase hiccup, not counted as a problem unless the same job hits it twice in a row.</p>
+                    )}
                     {!f.job && (
                       <p className="text-dust">Made before calls were recorded, or not by a scheduled job.</p>
                     )}
