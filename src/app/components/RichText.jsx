@@ -29,7 +29,12 @@ export default function RichText({ text, className = "" }) {
         </Link>,
       );
     } else if (tag) {
-      parts.push(<span key={m.index} className="text-accent">{tag}</span>);
+      parts.push(
+        <Link key={m.index} to={`/hashtag/${encodeURIComponent(tag.slice(1).toLowerCase())}`} onClick={(e) => e.stopPropagation()}
+              className="text-accent hover:underline">
+          {tag}
+        </Link>,
+      );
     }
     last = m.index + token.length;
   }

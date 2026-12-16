@@ -33,8 +33,10 @@ import CommunityLink from "./pages/deeplinks/CommunityLink";
 import ShortPostLink from "./pages/deeplinks/ShortPostLink";
 import ShortSpaceLink from "./pages/deeplinks/ShortSpaceLink";
 import DeepLinkHandler from "./components/DeepLinkHandler";
+import HostGate from "./components/HostGate";
 import ProfileLink from "./pages/deeplinks/ProfileLink";
 import InviteLink from "./pages/deeplinks/InviteLink";
+import CommunityInviteLink from "./pages/deeplinks/CommunityInviteLink";
 import ChatLink from "./pages/deeplinks/ChatLink";
 
 // Legal pages
@@ -46,6 +48,7 @@ import Licenses from "./pages/Licenses";
 // Auth pages (standalone — no layout)
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
+import Welcome from "./pages/Welcome";
 import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
 
@@ -99,11 +102,16 @@ const CommunitiesPage = lazy(() => import("./app/pages/CommunitiesPage"));
 const CommunityPage = lazy(() => import("./app/pages/CommunityPage"));
 const FlashesPage = lazy(() => import("./app/pages/FlashesPage"));
 const FlashPage = lazy(() => import("./app/pages/FlashPage"));
-// The web is the lighter Starstreak: messages and creating communities / Flashes
-// are app-only. Their full web versions are kept (app/pages/MessagesPage.jsx,
-// CreatePages.jsx) — swap the elements below back to switch them on.
+// Messages stay in the app for now (to be discussed). The web version is kept
+// (app/pages/MessagesPage.jsx) — swap the /messages elements back to switch it on.
 const AppOnlyPage = lazy(() => import("./app/pages/AppOnlyPage"));
 const SavedPage = lazy(() => import("./app/pages/SavedPage"));
+const HashtagPage = lazy(() => import("./app/pages/HashtagPage"));
+const CreateCommunityPage = lazy(() => import("./app/pages/CreateCommunityPage"));
+const CreateFlashPage = lazy(() => import("./app/pages/CreateFlashPage"));
+const AccountPage = lazy(() => import("./app/pages/AccountPage"));
+const JoinCommunityPage = lazy(() => import("./app/pages/JoinCommunityPage"));
+const VideosPage = lazy(() => import("./app/pages/VideosPage"));
 
 import "./styles/globals.css";
 
@@ -130,6 +138,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(
         {/* The ops, business, web-app and account sections load when first
             opened, so visitors to the public site don't download them. */}
         <Suspense fallback={<div className="min-h-screen bg-night-950" aria-busy="true" />}>
+        <HostGate>
         <Routes>
           {/* Ops login — standalone */}
           <Route path="/ops/login"          element={<OpsLogin />} />
@@ -138,6 +147,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(
           {/* Auth pages — standalone (no nav) */}
           <Route path="/login"          element={<Login />} />
           <Route path="/signup"         element={<Signup />} />
+          <Route path="/welcome"        element={<Welcome />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/reset-password"  element={<ResetPassword />} />
 
@@ -148,15 +158,20 @@ ReactDOM.createRoot(document.getElementById("root")).render(
             <Route path="/profile/:username"  element={<ProfilePage />} />
             <Route path="/explore"            element={<ExplorePage />} />
             <Route path="/saved"              element={<SavedPage />} />
+            <Route path="/hashtag/:tag"       element={<HashtagPage />} />
+            <Route path="/videos"             element={<VideosPage />} />
+            <Route path="/account"            element={<AccountPage />} />
+            <Route path="/account/:section"   element={<AccountPage />} />
             <Route path="/notifications"      element={<NotificationsPage />} />
             <Route path="/messages"                             element={<AppOnlyPage feature="messages" />} />
             <Route path="/messages/:conversationId"             element={<AppOnlyPage feature="messages" />} />
             <Route path="/communities"                          element={<CommunitiesPage />} />
-            <Route path="/communities/new"                      element={<AppOnlyPage feature="community" />} />
+            <Route path="/communities/new"                      element={<CreateCommunityPage />} />
+            <Route path="/join-community/:code"                 element={<JoinCommunityPage />} />
             <Route path="/communities/:communityId"             element={<CommunityPage />} />
             <Route path="/communities/:communityId/post/:postId" element={<PostPage kind="community" />} />
             <Route path="/flashes"                              element={<FlashesPage />} />
-            <Route path="/flashes/new"                          element={<AppOnlyPage feature="flash" />} />
+            <Route path="/flashes/new"                          element={<CreateFlashPage />} />
             <Route path="/flashes/:flashId"                     element={<FlashPage />} />
             <Route path="/flashes/:flashId/post/:postId"        element={<PostPage kind="flash" />} />
           </Route>
@@ -206,7 +221,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(
           <Route path="/u/:username"      element={<MainLayout><ProfileLink /></MainLayout>} />
           <Route path="/invite/:code"     element={<MainLayout><InviteLink /></MainLayout>} />
           <Route path="/chat/:id"         element={<MainLayout><ChatLink /></MainLayout>} />
-          <Route path="/join/:code"                       element={<MainLayout><DeepLinkHandler type="communityInvite" /></MainLayout>} />
+          <Route path="/join/:code"                       element={<MainLayout><CommunityInviteLink /></MainLayout>} />
           <Route path="/community/:shortId"                element={<MainLayout><ShortSpaceLink kind="community" /></MainLayout>} />
           <Route path="/flash/:shortId"                    element={<MainLayout><ShortSpaceLink kind="flash" /></MainLayout>} />
           <Route path="/:username/post/:shortId"           element={<MainLayout><ShortPostLink kind="post" /></MainLayout>} />
@@ -238,6 +253,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(
           <Route path="/terms"     element={<MainLayout><Terms /></MainLayout>} />
           <Route path="/licenses"  element={<MainLayout><Licenses /></MainLayout>} />
         </Routes>
+        </HostGate>
         </Suspense>
       </AuthProvider>
     </BrowserRouter>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../context/AuthContext";
 import { FiGrid, FiFileText, FiUsers, FiUser, FiSettings, FiLogOut, FiMenu, FiX, FiDownload, FiExternalLink } from "react-icons/fi";
@@ -38,7 +38,7 @@ function Avatar({ src, name, className = "" }) {
 }
 
 export default function UserLayout({ children }) {
-  const { user, profile, authLoading } = useAuth();
+  const { user, profile, authLoading, needsProfile } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -161,6 +161,8 @@ export default function UserLayout({ children }) {
                 Log in
               </Link>
             </div>
+          ) : needsProfile ? (
+            <Navigate to={`/welcome?next=${encodeURIComponent(location.pathname)}`} replace />
           ) : (
             children
           )}

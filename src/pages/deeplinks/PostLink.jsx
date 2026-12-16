@@ -9,7 +9,7 @@ const PostLink = () => {
   const { user, authLoading } = useAuth();
   // Signed in on the web: open the post in the web app.
   if (!authLoading && user && UUID.test(id || '')) return <Navigate to={`/post/${id}`} replace />;
-  return <DeepLinkHandler type="post" id={id} />;
+  return <DeepLinkHandler type="post" id={id} webPath={UUID.test(id || "") ? `/post/${id}` : null} />;
 };
 
 export default PostLink;

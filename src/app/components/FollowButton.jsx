@@ -3,10 +3,18 @@ import { follow, unfollow } from "../lib/api";
 import { useAppSession } from "../AppSession";
 
 export default function FollowButton({ userId, onChange, size = "md" }) {
-  const { myId, me, following, setFollowing, notify } = useAppSession();
+  const { myId, me, following, setFollowing, notify, isGuest, requireAccount } = useAppSession();
   const [busy, setBusy] = useState(false);
   const [hover, setHover] = useState(false);
-  if (!myId || !userId || userId === myId) return null;
+  if (!userId || userId === myId) return null;
+  if (isGuest) {
+    return (
+      <button onClick={(e) => { e.preventDefault(); e.stopPropagation(); requireAccount("follow people"); }}
+              className={`rounded-full bg-star font-semibold text-night-950 ${size === "sm" ? "px-4 py-1.5 text-sm" : "px-5 py-2 text-sm"}`}>
+        Follow
+      </button>
+    );
+  }
   const isFollowing = following.has(userId);
 
   async function toggle(e) {

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { FiMenu, FiX, FiChevronDown } from "react-icons/fi";
 import { supabase } from "../lib/supabase";
 import FlarelyMark from "./FlarelyMark";
-import { WEB_APP_URL } from "../lib/storeLinks";
+import { appUrl } from "../lib/hosts";
 
 const LINKS = [
   { to: "/features", label: "Features" },
@@ -89,9 +89,9 @@ export default function Navbar() {
 
         <div className="flex items-center gap-3">
           {!user ? (
-            <Link to="/login" className="hidden px-3 py-2 font-medium text-mist transition-colors hover:text-star md:inline">
+            <a href={appUrl("/login")} className="hidden px-3 py-2 font-medium text-mist transition-colors hover:text-star md:inline">
               Log in
-            </Link>
+            </a>
           ) : (
             <div className="relative hidden md:block" ref={accountRef}>
               <button
@@ -115,13 +115,12 @@ export default function Navbar() {
               >
                 <p className="truncate px-3 py-2 text-xs text-dust">{user.email}</p>
                 {[
-                  ["/dashboard", "Dashboard"],
-                  ["/profile", "My profile"],
-                  ["/settings", "Settings"],
+                  ["/home", "Open Starstreak"],
+                  ["/account", "Settings"],
                 ].map(([to, label]) => (
-                  <Link key={to} to={to} className="block rounded-xl px-3 py-2 text-sm text-mist hover:bg-night-700 hover:text-star">
+                  <a key={to} href={appUrl(to)} className="block rounded-xl px-3 py-2 text-sm text-mist hover:bg-night-700 hover:text-star">
                     {label}
-                  </Link>
+                  </a>
                 ))}
                 <button
                   onClick={() => supabase.auth.signOut()}
@@ -132,7 +131,12 @@ export default function Navbar() {
               </div>
             </div>
           )}
-          <Link to="/download" className="btn-flare hidden !px-5 !py-2.5 text-sm md:inline-flex">
+          {/* The web app (app.starstreak.org): the main way in, on every screen size. */}
+          <a href={appUrl("/home")} className="btn-flare whitespace-nowrap !px-4 !py-2 text-sm md:!px-5 md:!py-2.5" aria-label="Open Starstreak">
+            <span className="sm:hidden">Open</span>
+            <span className="hidden sm:inline">Open Starstreak</span>
+          </a>
+          <Link to="/download" className="btn-ghost hidden !px-5 !py-2.5 text-sm lg:inline-flex">
             Get the app
           </Link>
           <button
@@ -168,26 +172,19 @@ export default function Navbar() {
               </NavLink>
             ))}
             <div className="mt-auto space-y-3 pt-8">
+              <a href={appUrl("/home")} className="btn-flare w-full">
+                Open Starstreak
+              </a>
               {user ? (
-                <>
-                  {WEB_APP_URL && (
-                    <Link to={WEB_APP_URL} onClick={() => setMobileOpen(false)} className="btn-flare w-full">
-                      Open Starstreak
-                    </Link>
-                  )}
-                  <Link to="/dashboard" onClick={() => setMobileOpen(false)} className="btn-ghost w-full">
-                    Dashboard
-                  </Link>
-                  <button onClick={() => { setMobileOpen(false); supabase.auth.signOut(); }} className="w-full py-3 text-red-400">
-                    Log out
-                  </button>
-                </>
+                <button onClick={() => { setMobileOpen(false); supabase.auth.signOut(); }} className="w-full py-3 text-red-400">
+                  Log out
+                </button>
               ) : (
-                <Link to="/login" onClick={() => setMobileOpen(false)} className="btn-ghost w-full">
+                <a href={appUrl("/login")} className="btn-ghost w-full">
                   Log in
-                </Link>
+                </a>
               )}
-              <Link to="/download" onClick={() => setMobileOpen(false)} className="btn-flare w-full">
+              <Link to="/download" onClick={() => setMobileOpen(false)} className="btn-ghost w-full">
                 Get the app
               </Link>
             </div>

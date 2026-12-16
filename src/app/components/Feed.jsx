@@ -12,8 +12,10 @@ export function Spinner() {
 }
 
 /**
- * Infinite list of posts. `load(before)` returns the next page (created_at
- * cursor). Blocked / muted / hidden posts are filtered out. `prepend` puts a
+ * Infinite list of posts. `load(before, shownIds)` returns the next page
+ * (created_at cursor; the ranked feed uses the ids already shown instead).
+ * A page may carry `cursor` / `fetched` when it holds extra rows (pinned
+ * posts). Blocked / muted / hidden posts are filtered out. `prepend` puts a
  * just-created post on top.
  */
 export default function Feed({ load, empty, prepend, adapter, showCommunity = true }) {
@@ -21,6 +23,7 @@ export default function Feed({ load, empty, prepend, adapter, showCommunity = tr
   const [posts, setPosts] = useState([]);
   const [state, setState] = useState("loading"); // loading | idle | more | done | error
   const cursor = useRef(null);
+  const shown = useRef([]);
   const sentinel = useRef(null);
   const busy = useRef(false);
 
@@ -29,14 +32,21 @@ export default function Feed({ load, empty, prepend, adapter, showCommunity = tr
     busy.current = true;
     setState(reset ? "loading" : "more");
     try {
-      const page = await load(reset ? null : cursor.current);
-      if (page.length) cursor.current = page[page.length - 1].created_at;
+      if (reset) shown.current = [];
+      const page = await load(reset ? null : cursor.current, shown.current);
+      const last = page.cursor !== undefined ? page.cursor : page[page.length - 1]?.created_at;
+      if (last) cursor.current = last;
+      const fresh = [];
+      const seen = new Set(shown.current);
+      for (const p of page) if (!seen.has(p.id)) { seen.add(p.id); fresh.push(p); }
+      shown.current = [...shown.current, ...fresh.map((p) => p.id)];
       setPosts((cur) => {
         const base = reset ? [] : cur;
-        const seen = new Set(base.map((p) => p.id));
-        return [...base, ...page.filter((p) => !seen.has(p.id))];
+        const ids = new Set(base.map((p) => p.id));
+        return [...base, ...fresh.filter((p) => !ids.has(p.id))];
       });
-      setState(page.length < PAGE_SIZE ? "done" : "idle");
+      const count = page.fetched !== undefined ? page.fetched : page.length;
+      setState(count < PAGE_SIZE || (!fresh.length && !reset) ? "done" : "idle");
     } catch {
       setState("error");
     } finally {

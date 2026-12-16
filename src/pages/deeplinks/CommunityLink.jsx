@@ -10,7 +10,7 @@ const CommunityLink = () => {
   // Signed in on the web: open the community (or sub-community) in the web app.
   const target = subId || id;
   if (!authLoading && user && UUID.test(target || '')) return <Navigate to={`/communities/${target}`} replace />;
-  return <DeepLinkHandler type="community" id={id} />;
+  return <DeepLinkHandler type="community" id={id} webPath={UUID.test(target || "") ? `/communities/${target}` : null} />;
 };
 
 export default CommunityLink;

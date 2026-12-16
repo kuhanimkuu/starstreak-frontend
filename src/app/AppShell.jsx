@@ -1,28 +1,36 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
-  FiHome, FiSearch, FiBell, FiMail, FiUsers, FiZap, FiUser, FiFeather, FiLogOut, FiX, FiGrid, FiCheckCircle, FiAlertCircle, FiBookmark,
+  FiHome, FiSearch, FiBell, FiMail, FiUsers, FiZap, FiUser, FiFeather, FiLogOut, FiX, FiCheckCircle, FiAlertCircle, FiBookmark,
+  FiPlayCircle, FiSettings,
 } from "react-icons/fi";
 import FlarelyMark from "../components/FlarelyMark";
 import Avatar from "./components/Avatar";
 import Composer from "./components/Composer";
 import FollowButton from "./components/FollowButton";
 import { GetAppNudge } from "./components/GetTheApp";
+import JoinSheet from "./components/JoinSheet";
+import BadgeCelebrator from "./components/BadgeCelebrator";
 import { supabase } from "../lib/supabase";
-import { fetchSuggestions } from "./lib/api";
+import { fetchCommunity, fetchFlash, fetchSuggestions } from "./lib/api";
+import { communityAdapter, flashAdapter } from "./lib/adapters";
 import { useAppSession } from "./AppSession";
 
 const NAV = [
-  { to: "/home", label: "Home", icon: FiHome },
+  { to: "/home", label: "Home", icon: FiHome, guest: true },
   { to: "/explore", label: "Explore", icon: FiSearch },
   { to: "/notifications", label: "Notifications", icon: FiBell },
+  { to: "/communities", label: "Communities", icon: FiUsers, guest: true },
+  { to: "/flashes", label: "Flashes", icon: FiZap, guest: true },
+  { to: "/videos", label: "Videos", icon: FiPlayCircle, guest: true },
   { to: "/messages", label: "Messages", icon: FiMail },
-  { to: "/communities", label: "Communities", icon: FiUsers },
-  { to: "/flashes", label: "Flashes", icon: FiZap },
   { to: "/saved", label: "Saved", icon: FiBookmark },
 ];
+// Mobile bottom bar (as the app's tabs).
+const BOTTOM = ["/home", "/explore", "/communities", "/flashes", "/notifications"];
 
-function ComposeModal({ onClose, onPosted }) {
+function ComposeModal({ onClose, onPosted, space = null, repost = null }) {
+  const [adapter, setAdapter] = useState(space ? undefined : null);
   useEffect(() => {
     const esc = (e) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", esc);
@@ -32,14 +40,31 @@ function ComposeModal({ onClose, onPosted }) {
       document.body.style.overflow = "";
     };
   }, [onClose]);
+  // Posting into a community or Flash: load it for its rules (anonymous posts…).
+  useEffect(() => {
+    if (!space) return;
+    const load = space.kind === "flash" ? fetchFlash : fetchCommunity;
+    load(space.id)
+      .then((row) => setAdapter(row ? (space.kind === "flash" ? flashAdapter(row) : communityAdapter(row)) : null))
+      .catch(() => setAdapter(null));
+  }, [space]);
   return (
     <div className="fixed inset-0 z-[70] flex items-start justify-center bg-black/60 sm:pt-16" onMouseDown={onClose} role="dialog" aria-modal aria-label="New post">
       <div className="h-full w-full overflow-y-auto bg-night-900 p-4 sm:h-auto sm:max-h-[85vh] sm:max-w-xl sm:rounded-3xl sm:border sm:border-line"
            onMouseDown={(e) => e.stopPropagation()}>
-        <button onClick={onClose} className="mb-2 grid h-9 w-9 place-items-center rounded-full text-star hover:bg-night-700" aria-label="Close">
-          <FiX size={20} />
-        </button>
-        <Composer compact autoFocus onPosted={(p) => { onPosted?.(p); onClose(); }} />
+        <div className="mb-2 flex items-center gap-3">
+          <button onClick={onClose} className="grid h-9 w-9 place-items-center rounded-full text-star hover:bg-night-700" aria-label="Close">
+            <FiX size={20} />
+          </button>
+          {space && <p className="truncate text-sm font-semibold text-mist">Posting in <span className="text-star">{space.name}</span></p>}
+        </div>
+        {adapter === undefined ? (
+          <div className="flex justify-center py-10"><span className="h-7 w-7 animate-spin rounded-full border-2 border-night-600 border-t-flare" /></div>
+        ) : (
+          <Composer compact autoFocus adapter={adapter} repost={repost}
+                    placeholder={space ? `Post in ${space.name}` : undefined}
+                    onPosted={(p) => { onPosted?.(p, space); onClose(); }} />
+        )}
       </div>
     </div>
   );
@@ -76,7 +101,7 @@ function WhoToFollow() {
           <Avatar size="sm" src={u.avatar_url} name={u.display_name} />
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-bold text-star">{u.display_name || u.username}</p>
-            <p className="truncate text-sm text-dust">@{u.username}</p>
+            <p className="truncate text-sm text-dust">{u.reason || `@${u.username}`}</p>
           </div>
           <FollowButton userId={u.firebase_uid} size="sm" />
         </Link>
@@ -99,10 +124,10 @@ function Badge({ count }) {
 }
 
 export default function AppShell({ children, title, wide = false }) {
-  const { me, myId, unread } = useAppSession();
+  const { me, myId, unread, isGuest, requireAccount } = useAppSession();
   const navigate = useNavigate();
   const location = useLocation();
-  const [composing, setComposing] = useState(false);
+  const [composing, setComposing] = useState(null); // null | { space?, repost? }
   const [drawer, setDrawer] = useState(false);
 
   // Close the mobile menu whenever the page changes.
@@ -125,7 +150,18 @@ export default function AppShell({ children, title, wide = false }) {
     if (q.trim()) navigate(`/explore?q=${encodeURIComponent(q.trim())}`);
   }
 
-  const navItems = [...NAV, { to: profilePath, label: "Profile", icon: FiUser }];
+  const navItems = isGuest
+    ? NAV.filter((n) => n.guest)
+    : [...NAV, { to: profilePath, label: "Profile", icon: FiUser }, { to: "/account", label: "Settings", icon: FiSettings }];
+  const bottomItems = navItems.filter((n) => BOTTOM.includes(n.to));
+  const compose = () => requireAccount("create posts") && setComposing({});
+
+  // Other parts of the app open the editor too (share drawer: quote, post in a space).
+  useEffect(() => {
+    const open = (e) => requireAccount("create posts") && setComposing(e.detail || {});
+    window.addEventListener("ss:compose", open);
+    return () => window.removeEventListener("ss:compose", open);
+  }, [requireAccount]);
 
   return (
     <div className="min-h-screen bg-night-900 text-star">
@@ -151,15 +187,18 @@ export default function AppShell({ children, title, wide = false }) {
                 )}
               </NavLink>
             ))}
-            <Link to="/dashboard" title="Account dashboard" className="flex items-center gap-4 rounded-full p-3 text-xl text-mist hover:bg-night-800 xl:px-4">
-              <FiGrid /> <span className="hidden text-[19px] xl:inline">Dashboard</span>
-            </Link>
-            <button onClick={() => setComposing(true)}
+            {isGuest && (
+              <button onClick={() => requireAccount("see your profile")} title="Profile"
+                      className="flex items-center gap-4 rounded-full p-3 text-xl text-mist hover:bg-night-800 xl:px-4">
+                <FiUser /> <span className="hidden text-[19px] xl:inline">Profile</span>
+              </button>
+            )}
+            <button onClick={compose}
                     className="btn-flare mt-3 !h-12 !w-12 !p-0 xl:!h-auto xl:!w-full xl:!py-3.5 text-lg" aria-label="Post">
               <FiFeather className="xl:hidden" /> <span className="hidden xl:inline">Post</span>
             </button>
           </div>
-          <div className="group relative">
+          {!isGuest && <div className="group relative">
             <div className="flex items-center gap-3 rounded-full p-2 hover:bg-night-800">
               <Avatar size="sm" src={me?.avatar_url} name={me?.display_name} />
               <div className="hidden min-w-0 flex-1 xl:block">
@@ -170,7 +209,7 @@ export default function AppShell({ children, title, wide = false }) {
                 <FiLogOut />
               </button>
             </div>
-          </div>
+          </div>}
         </header>
 
         {/* Main column */}
@@ -212,12 +251,12 @@ export default function AppShell({ children, title, wide = false }) {
       </div>
 
       {/* Mobile bottom bar + compose */}
-      <button onClick={() => setComposing(true)} aria-label="New post"
+      <button onClick={compose} aria-label="New post"
               className="fixed bottom-20 right-4 z-40 grid h-14 w-14 place-items-center rounded-full bg-flare-gradient text-night-950 shadow-flare sm:hidden">
         <FiFeather size={22} />
       </button>
       <nav className="fixed inset-x-0 bottom-0 z-40 flex justify-around border-t border-line bg-night-900/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden">
-        {NAV.slice(0, 5).map(({ to, label, icon: Icon }) => (
+        {bottomItems.map(({ to, label, icon: Icon }) => (
           <NavLink key={to} to={to} aria-label={label}
                    className={({ isActive }) => `grid h-14 flex-1 place-items-center text-[22px] ${isActive ? "text-flare" : "text-mist"}`}>
             <span className="relative">
@@ -240,21 +279,32 @@ export default function AppShell({ children, title, wide = false }) {
                 {me?.username && <p className="truncate text-sm text-dust">@{me.username}</p>}
               </div>
             </div>
-            {[...navItems, { to: "/dashboard", label: "Dashboard", icon: FiGrid }].map(({ to, label, icon: Icon }) => (
+            {navItems.map(({ to, label, icon: Icon }) => (
               <NavLink key={label} to={to}
                        className={({ isActive }) => `flex items-center gap-4 rounded-xl px-3 py-3 text-lg ${isActive ? "bg-night-800 font-bold text-flare" : "text-star"}`}>
                 <Icon /> {label}
               </NavLink>
             ))}
-            <button onClick={logout} className="mt-auto flex items-center gap-4 rounded-xl px-3 py-3 text-lg text-red-400">
-              <FiLogOut /> Log out
-            </button>
+            {isGuest ? (
+              <button onClick={() => { setDrawer(false); requireAccount("see your profile"); }} className="flex items-center gap-4 rounded-xl px-3 py-3 text-lg text-star">
+                <FiUser /> Profile
+              </button>
+            ) : (
+              <button onClick={logout} className="mt-auto flex items-center gap-4 rounded-xl px-3 py-3 text-lg text-red-400">
+                <FiLogOut /> Log out
+              </button>
+            )}
           </nav>
         </div>
       )}
 
-      {composing && <ComposeModal onClose={() => setComposing(false)} onPosted={(p) => window.dispatchEvent(new CustomEvent("ss:posted", { detail: p }))} />}
+      {composing && (
+        <ComposeModal space={composing.space} repost={composing.repost} onClose={() => setComposing(null)}
+                      onPosted={(p, space) => window.dispatchEvent(new CustomEvent("ss:posted", { detail: space ? { ...p, _space: space } : p }))} />
+      )}
       <Toast />
+      <JoinSheet />
+      {!isGuest && <BadgeCelebrator />}
     </div>
   );
 }

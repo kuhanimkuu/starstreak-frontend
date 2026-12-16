@@ -52,6 +52,7 @@ const ShortPostLink = ({ kind }) => {
   return (
     <DeepLinkHandler
       type="post"
+      webPath={row ? webAppPath(kind, row) : null}
       preview={post && <PostPreview post={post} />}
       title={who ? `${who} on Starstreak` : 'Shared on Starstreak'}
     />

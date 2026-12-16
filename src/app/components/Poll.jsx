@@ -17,7 +17,7 @@ function timeLeft(expiresAt) {
  * updated poll; other people's votes come back blanked, so `voters` only ever
  * shows your own id.
  */
-export default function Poll({ poll: initial, vote: submitVote }) {
+export default function Poll({ poll: initial, vote: submitVote, canVote }) {
   const { myId, notify } = useAppSession();
   const [poll, setPoll] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -30,6 +30,7 @@ export default function Poll({ poll: initial, vote: submitVote }) {
   const showResults = !!mine || expired || poll.showResultsBeforeVoting;
 
   async function vote(optionId) {
+    if (canVote && !canVote()) return;
     if (busy || expired || !myId || optionId === mine) return;
     setBusy(true);
     const before = poll;

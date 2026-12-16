@@ -9,7 +9,7 @@ const ProfileLink = () => {
   if (!authLoading && user && /^[A-Za-z0-9_.]{1,30}$/.test(username || '')) {
     return <Navigate to={`/profile/${username}`} replace />;
   }
-  return <DeepLinkHandler type="profile" id={username} />;
+  return <DeepLinkHandler type="profile" id={username} webPath={username ? `/profile/${encodeURIComponent(username)}` : null} />;
 };
 
 export default ProfileLink;

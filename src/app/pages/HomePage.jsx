@@ -12,13 +12,13 @@ const TABS = [
 ];
 
 export default function HomePage() {
-  const { myId, following, ready } = useAppSession();
+  const { myId, following, ready, requireAccount } = useAppSession();
   const [tab, setTab] = useState("foryou");
   const [fresh, setFresh] = useState(null);
 
   // Posts made from the compose button / modal.
   useEffect(() => {
-    const onPosted = (e) => e.detail && setFresh(e.detail);
+    const onPosted = (e) => e.detail && !e.detail._space && setFresh(e.detail);
     window.addEventListener("ss:posted", onPosted);
     return () => window.removeEventListener("ss:posted", onPosted);
   }, []);
@@ -26,7 +26,7 @@ export default function HomePage() {
   // The Following tab reloads when the set of people you follow changes.
   const followingKey = tab === "following" && ready ? [...following].sort().join(",") : "";
   const load = useCallback(
-    (before) => fetchFeed({ tab, before, myId, following: followingKey ? followingKey.split(",") : [] }),
+    (before, shownIds) => fetchFeed({ tab, before, myId, following: followingKey ? followingKey.split(",") : [], exclude: shownIds }),
     [tab, myId, followingKey],
   );
 
@@ -36,7 +36,7 @@ export default function HomePage() {
         <h1 className="hidden px-4 pt-3 text-xl font-extrabold sm:block">Home</h1>
         <div className="flex">
           {TABS.map((t) => (
-            <button key={t.id} onClick={() => setTab(t.id)} aria-pressed={tab === t.id}
+            <button key={t.id} onClick={() => (t.id === "foryou" || requireAccount("see posts from people you follow")) && setTab(t.id)} aria-pressed={tab === t.id}
                     className="flex flex-1 justify-center py-3.5 text-[15px] transition-colors hover:bg-night-800">
               <span className={`relative ${tab === t.id ? "font-bold text-star" : "text-dust"}`}>
                 {t.label}

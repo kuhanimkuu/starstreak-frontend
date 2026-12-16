@@ -24,7 +24,6 @@ const ME_COLUMNS =
 export const PAGE_SIZE = 20;
 const MAX_TEXT = 10000;
 const MAX_COMMENT = 2000;
-export const MAX_IMAGES = 4;
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 export const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 
@@ -49,26 +48,40 @@ async function invoke(fn, body, fallback) {
 // ── You ──────────────────────────────────────────────────────────────────────
 
 export async function fetchMe() {
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { me: null, hiddenPostIds: new Set(), mutedPostIds: new Set(), following: new Set() };
   const [{ data: me }, { data: hidden }, { data: follows }] = await Promise.all([
     supabase.from("me").select(ME_COLUMNS).maybeSingle(),
-    supabase.from("user_hidden_posts").select("post_id").eq("kind", "not_interested"),
-    supabase.auth.getUser().then(({ data: { user } }) =>
-      user
-        ? supabase.from("follows").select("following_id").eq("follower_id", user.id).limit(2000)
-        : { data: [] },
-    ),
+    supabase.from("user_hidden_posts").select("post_id, kind").in("kind", ["not_interested", "muted"]),
+    supabase.from("follows").select("following_id").eq("follower_id", user.id).limit(2000),
   ]);
+  const of = (kind) => new Set((hidden || []).filter((r) => r.kind === kind).map((r) => r.post_id));
   return {
     me: me || null,
-    hiddenPostIds: new Set((hidden || []).map((r) => r.post_id)),
+    hiddenPostIds: of("not_interested"),
+    mutedPostIds: of("muted"),
     following: new Set((follows || []).map((r) => r.following_id)),
   };
 }
 
 // ── Posts ────────────────────────────────────────────────────────────────────
 
-/** Feed page. `tab` is "foryou" or "following"; `before` is a created_at cursor. */
-export async function fetchFeed({ tab, before, myId, following }) {
+/**
+ * Feed page. `tab` is "foryou" or "following"; `before` is a created_at cursor.
+ * "For you" is the app's ranked page (feed_page: ranked posts first, then the
+ * newest others; `exclude` = ids already shown). It falls back to newest first
+ * when ranking isn't available (signed out, or the call fails).
+ */
+export async function fetchFeed({ tab, before, myId, following, exclude }) {
+  if (tab === "foryou" && myId && exclude) {
+    const { data, error } = await supabase.rpc("feed_page", {
+      p_limit: PAGE_SIZE,
+      p_exclude: [...exclude].slice(-300),
+    });
+    if (!error && Array.isArray(data)) {
+      return data.map((r) => ({ ...r.post, rank_reason: r.ranked ? r.reason || null : null }));
+    }
+  }
   let q = supabase
     .from("posts_public")
     .select("*")
@@ -98,7 +111,8 @@ export async function fetchUserPosts(authorId, before) {
     .select("*")
     .eq("author_id", authorId)
     .eq("is_deleted", false)
-    .is("community_id", null);
+    .is("community_id", null)
+    .is("posted_as_id", null); // posts made as a community / Flash aren't personal (as the app)
   if (before) q = q.lt("created_at", before);
   const { data, error } = await q.order("created_at", { ascending: false }).limit(PAGE_SIZE);
   if (error) throw await failure(error, "Couldn't load posts");
@@ -120,74 +134,190 @@ export async function voteOnPoll(postId, optionId) {
   return data;
 }
 
-export async function hidePost(postId, myId) {
-  const { error } = await supabase
-    .from("user_hidden_posts")
-    .upsert({ user_id: myId, post_id: postId, kind: "not_interested" }, { onConflict: "user_id,post_id,kind" });
-  if (error) throw await failure(error, "Couldn't hide the post");
+/** Per post: "not_interested" (hidden from feeds) or "muted" (no notifications). */
+export async function setPostFlag(postId, myId, kind, on) {
+  const { error } = on
+    ? await supabase.from("user_hidden_posts").upsert({ user_id: myId, post_id: postId, kind }, { onConflict: "user_id,post_id,kind" })
+    : await supabase.from("user_hidden_posts").delete().eq("user_id", myId).eq("post_id", postId).eq("kind", kind);
+  if (error) throw await failure(error, kind === "muted" ? "Couldn't change notifications for this post" : "Couldn't hide the post");
 }
+export const hidePost = (postId, myId) => setPostFlag(postId, myId, "not_interested", true);
 
+// Views, as the app's ViewTracker: once per post per visit, sent in batches
+// (record_views keeps one view per person per post and ignores the author).
 const viewed = new Set();
-/** One impression per post per page load (the app counts repeat views separately). */
-export function recordView(postId, myId) {
-  if (!myId || viewed.has(postId)) return;
-  viewed.add(postId);
-  supabase.from("post_views").insert({ post_id: postId, user_id: myId, source: "timeline" }).then(() => {});
+const pendingViews = { post: new Set(), community: new Set(), flash: new Set() };
+let viewTimer = null;
+function flushViews() {
+  viewTimer = null;
+  for (const [kind, ids] of Object.entries(pendingViews)) {
+    if (!ids.size) continue;
+    const list = [...ids];
+    ids.clear();
+    for (let i = 0; i < list.length; i += 50) {
+      supabase.rpc("record_views", { p_kind: kind, p_ids: list.slice(i, i + 50), p_source: "timeline" }).then(() => {});
+    }
+  }
+}
+/** kind: "post" (feed), "community" or "flash". */
+export function recordView(postId, myId, kind = "post") {
+  const key = `${kind}:${postId}`;
+  if (!myId || !postId || viewed.has(key)) return;
+  viewed.add(key);
+  (pendingViews[kind] || pendingViews.post).add(postId);
+  const waiting = Object.values(pendingViews).reduce((n, s) => n + s.size, 0);
+  if (waiting >= 50) flushViews();
+  else viewTimer ??= setTimeout(flushViews, 3000);
+}
+if (typeof window !== "undefined") window.addEventListener("pagehide", () => viewTimer && flushViews());
+
+export const VIDEO_TYPES = ["video/mp4", "video/quicktime", "video/webm"];
+export const DOC_EXT = ["pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "txt"];
+const DOC_TYPES = {
+  pdf: "application/pdf",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ppt: "application/vnd.ms-powerpoint",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  xls: "application/vnd.ms-excel",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  txt: "text/plain",
+};
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+const MAX_DOC_BYTES = 50 * 1024 * 1024;
+/** Photos and videos together, as the app (kMaxPostMedia). */
+export const MAX_MEDIA = 10;
+export const MAX_DOCS = 5;
+
+const isVideo = (f) => VIDEO_TYPES.includes(f.type);
+const mediaExt = (f) =>
+  ({ "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif",
+     "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm" })[f.type];
+
+/** Check picked files before anything uploads. */
+export function checkMedia(file) {
+  if (IMAGE_TYPES.includes(file.type)) {
+    if (file.size > MAX_IMAGE_BYTES) return "Each photo must be under 15 MB.";
+  } else if (isVideo(file)) {
+    if (file.size > MAX_VIDEO_BYTES) return "Video is too large (max 50 MB).";
+  } else return "Only photos (JPEG, PNG, WebP, GIF) and videos (MP4, MOV, WebM).";
+  return null;
+}
+export function checkDocument(file) {
+  const ext = (file.name.split(".").pop() || "").toLowerCase();
+  if (!DOC_EXT.includes(ext)) return "Documents can be PDF, Word, PowerPoint, Excel or text files.";
+  if (file.size > MAX_DOC_BYTES) return "Each document must be under 50 MB.";
+  return null;
 }
 
-async function uploadPostImage(file, folder) {
-  if (!IMAGE_TYPES.includes(file.type)) throw new Error("Only JPEG, PNG, WebP or GIF images.");
-  if (file.size > MAX_IMAGE_BYTES) throw new Error("Each image must be under 15 MB.");
-  const ext = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" }[file.type];
-  const path = `${folder}/${crypto.randomUUID()}.${ext}`;
+/** Same folders as the app: posts/<you>/<post>/… or, anonymous, posts/anon/<random>/… */
+export function postFolder(myId, postKey, anonymous) {
+  return anonymous ? `anon/${crypto.randomUUID()}` : `${myId}/${postKey}`;
+}
+
+async function uploadPostFile(file, folder) {
+  const problem = checkMedia(file);
+  if (problem) throw new Error(problem);
+  const path = `${folder}/${crypto.randomUUID()}.${mediaExt(file)}`;
   const { error } = await supabase.storage.from("posts").upload(path, file, { contentType: file.type, upsert: false });
-  if (error) throw await failure(error, "Couldn't upload an image");
+  if (error) throw await failure(error, isVideo(file) ? "Couldn't upload a video" : "Couldn't upload a photo");
   return supabase.storage.from("posts").getPublicUrl(path).data.publicUrl;
 }
 
-/** Upload post images into one storage folder (validated first). */
-export async function uploadPostImages(images = [], folder) {
-  if (images.length > MAX_IMAGES) throw new Error(`Up to ${MAX_IMAGES} images.`);
-  return Promise.all(images.map((f) => uploadPostImage(f, folder)));
+/** Upload photos and videos into one post folder (checked first). */
+export async function uploadPostImages(files = [], folder) {
+  if (files.length > MAX_MEDIA) throw new Error(`A post can have up to ${MAX_MEDIA} photos and videos.`);
+  for (const f of files) {
+    const problem = checkMedia(f);
+    if (problem) throw new Error(problem);
+  }
+  return Promise.all(files.map((f) => uploadPostFile(f, folder)));
+}
+
+/** Documents become doc::<file name>::<url> entries, as in the app. */
+export async function uploadPostDocuments(files = [], folder) {
+  for (const f of files) {
+    const problem = checkDocument(f);
+    if (problem) throw new Error(problem);
+  }
+  return Promise.all(files.map(async (f) => {
+    const ext = f.name.split(".").pop().toLowerCase();
+    const path = `${folder}/docs/${crypto.randomUUID()}.${ext}`;
+    const { error } = await supabase.storage.from("posts").upload(path, f, { contentType: f.type || DOC_TYPES[ext], upsert: false });
+    if (error) throw await failure(error, "Couldn't upload a document");
+    const url = supabase.storage.from("posts").getPublicUrl(path).data.publicUrl;
+    return `doc::${f.name.replace(/::/g, "_")}::${url}`;
+  }));
+}
+
+/** The poll JSON every surface stores (same keys as the app). */
+export function pollFromInput(poll, myId, anonymous) {
+  if (!poll) return null;
+  const ts = Date.now();
+  return {
+    question: poll.question.trim(),
+    options: poll.options.map((t, i) => ({ id: `${ts}_${i}`, text: t.trim(), votes: 0, voters: [] })),
+    createdAt: ts,
+    ...(anonymous ? {} : { createdBy: myId }),
+    totalVotes: 0,
+    votedUsers: [],
+    allowMultipleVotes: false,
+    showResultsBeforeVoting: false,
+    ...(poll.expiresAt ? { expiresAt: poll.expiresAt.toISOString() } : {}),
+  };
+}
+
+/** Extra media_urls entries: link::<url>, repost::…, repostsrc::<id> (as the app). */
+export function extraMediaEntries({ link, repost } = {}) {
+  const out = [];
+  const l = (link || "").trim();
+  if (l) out.push(`link::${/^https?:\/\//i.test(l) ? l : `https://${l}`}`);
+  if (repost) {
+    if (repost.username) out.push(`repost::@${repost.username.trim()}::${(repost.name || "").trim()}`);
+    else if (repost.name) out.push(`repost::${repost.name.trim()}::`);
+    if (repost.id) out.push(`repostsrc::${repost.id}`);
+  }
+  return out;
 }
 
 /**
- * Create a feed post. Anonymous posts upload their images under anon/<random>
- * (a folder named after you would reveal you in the image link) and don't
- * record a poll creator.
+ * Create a feed post. Anonymous posts upload under anon/<random> (a folder
+ * named after you would reveal you in the link) and record no poll creator.
+ * `postAs` ({kind, id}) posts as a community or Flash you run.
  */
-export async function createPost({ myId, content, images = [], poll, anonymous }) {
+export async function createPost({ myId, content, images = [], documents = [], link, repost, poll, anonymous, postAs }) {
+  if (postAs) anonymous = false;
   const text = (content || "").trim();
   if (text.length > MAX_TEXT) throw new Error("Posts can be up to 10,000 characters.");
-  if (images.length > MAX_IMAGES) throw new Error(`Up to ${MAX_IMAGES} images.`);
-  if (!text && !images.length && !poll) throw new Error("Write something first.");
-
-  const folder = anonymous ? `anon/${crypto.randomUUID()}` : `${myId}/post_${Date.now()}`;
-  const mediaUrls = await uploadPostImages(images, folder);
-
-  let pollData;
-  if (poll) {
-    const ts = Date.now();
-    pollData = {
-      question: poll.question.trim(),
-      options: poll.options.map((t, i) => ({ id: `${ts}_${i}`, text: t.trim(), votes: 0, voters: [] })),
-      createdAt: ts,
-      ...(anonymous ? {} : { createdBy: myId }),
-      totalVotes: 0,
-      votedUsers: [],
-      allowMultipleVotes: false,
-      showResultsBeforeVoting: false,
-      ...(poll.expiresAt ? { expiresAt: poll.expiresAt.toISOString() } : {}),
-    };
+  if (!text && !images.length && !documents.length && !poll && !(link || "").trim() && !repost) {
+    throw new Error("Write something first.");
   }
+  const clientId = crypto.randomUUID();
+  const folder = postFolder(myId, clientId, anonymous);
+  const [media, docs] = await Promise.all([uploadPostImages(images, folder), uploadPostDocuments(documents, folder)]);
+  const mediaUrls = [...media, ...docs, ...extraMediaEntries({ link, repost })];
+  const pollData = pollFromInput(poll, myId, anonymous);
 
   const data = await invoke(
     "post-create",
-    { content: text, isAnonymous: !!anonymous, ...(mediaUrls.length ? { mediaUrls } : {}), ...(pollData ? { poll: pollData } : {}) },
+    {
+      clientId,
+      content: text,
+      isAnonymous: !!anonymous,
+      ...(mediaUrls.length ? { mediaUrls } : {}),
+      ...(pollData ? { poll: pollData } : {}),
+      ...(postAs ? { postedAsKind: postAs.kind, postedAsId: postAs.id } : {}),
+    },
     "Couldn't publish your post",
   );
   const id = data?.post?.id || data?.postId;
   return id ? fetchPost(id) : null;
+}
+
+/** Communities and Flashes you can post the feed as (you run them). */
+export async function fetchPostableSpaces() {
+  const { data } = await supabase.rpc("my_postable_spaces");
+  return data || [];
 }
 
 // ── Comments ─────────────────────────────────────────────────────────────────
@@ -215,7 +345,11 @@ export async function createComment({ postId, content, parentId, anonymous }) {
   return data?.comment || null;
 }
 
-export const toggleCommentLike = (commentId) => invoke("comment-toggle-like", { commentId }, "Couldn't update the like");
+/** Feed comments: "like", "dislike" or null (take it back) — a set, not a flip. */
+export async function setCommentReaction(commentId, reaction) {
+  const { error } = await supabase.rpc("set_comment_reaction", { p_comment_id: commentId, p_reaction: reaction });
+  if (error) throw await failure(error, reaction === "dislike" ? "Couldn't update the dislike" : "Couldn't update the like");
+}
 export const deleteComment = (commentId) => invoke("comment-delete", { commentId }, "Couldn't delete the comment");
 
 // ── People ───────────────────────────────────────────────────────────────────
@@ -230,39 +364,37 @@ export async function fetchUserByUsername(username) {
   return data;
 }
 
-export async function fetchSuggestions(myId, exclude) {
+/**
+ * People to follow: the app's ranking (rank_people — mutual follows, shared
+ * communities…) with its reason; newest popular accounts when that fails.
+ */
+export async function fetchSuggestions(myId, exclude, limit = 4) {
+  const { data: ranked, error } = await supabase.rpc("rank_people", { p_limit: 20, p_exclude: [...exclude] });
+  if (!error && ranked?.length) {
+    const ids = ranked.map((r) => r.user_id).filter((id) => id !== myId && !exclude.has(id));
+    const { data: rows } = await supabase
+      .from("users")
+      .select("firebase_uid, username, display_name, avatar_url, is_verified, follower_count")
+      .in("firebase_uid", ids)
+      .eq("is_deleted", false);
+    const byId = new Map((rows || []).filter((u) => u.username).map((u) => [u.firebase_uid, u]));
+    const reasons = new Map(ranked.map((r) => [r.user_id, r.reason]));
+    const out = ids.map((id) => byId.get(id)).filter(Boolean).map((u) => ({ ...u, reason: reasons.get(u.firebase_uid) || null }));
+    if (out.length) return out.slice(0, limit);
+  }
   const { data } = await supabase
     .from("users")
     .select("firebase_uid, username, display_name, avatar_url, is_verified, follower_count")
     .eq("is_deleted", false)
     .not("username", "is", null)
     .order("follower_count", { ascending: false })
-    .limit(15);
-  return (data || []).filter((u) => u.firebase_uid !== myId && !exclude.has(u.firebase_uid)).slice(0, 4);
+    .limit(15 + limit);
+  return (data || []).filter((u) => u.firebase_uid !== myId && !exclude.has(u.firebase_uid)).slice(0, limit);
 }
 
-/** Follow (the follower counts are kept by a database trigger) + notify them. */
-export async function follow(myId, theirId, myName) {
-  const { error } = await supabase
-    .from("follows")
-    .upsert({ follower_id: myId, following_id: theirId }, { onConflict: "follower_id,following_id" });
-  if (error) throw await failure(error, "Couldn't follow");
-  supabase
-    .rpc("create_notification", {
-      p_user_id: theirId,
-      p_type: "follow",
-      p_title: "New Follower",
-      p_body: `${myName || "Someone"} started following you`,
-      p_data: { otherUserId: myId, screen: "profile" },
-      p_from_user_id: myId,
-    })
-    .then(() => {});
-}
-
-export async function unfollow(myId, theirId) {
-  const { error } = await supabase.from("follows").delete().eq("follower_id", myId).eq("following_id", theirId);
-  if (error) throw await failure(error, "Couldn't unfollow");
-}
+/** Follow / unfollow through user-follow / user-unfollow, as the app (the database notifies them). */
+export const follow = (_myId, theirId) => invoke("user-follow", { userId: theirId }, "Couldn't follow");
+export const unfollow = (_myId, theirId) => invoke("user-unfollow", { userId: theirId }, "Couldn't unfollow");
 
 export const blockUser = (userId) => invoke("user-block", { blockedUserId: userId }, "Couldn't block");
 export const unblockUser = (userId) => invoke("user-unblock", { blockedUserId: userId }, "Couldn't unblock");
@@ -276,7 +408,10 @@ export async function blockStatus(userId) {
 // ── Explore / search ─────────────────────────────────────────────────────────
 
 /** Escape LIKE wildcards so a search for "50%" means the text "50%". */
-const likeTerm = (q) => `%${q.trim().replace(/[\%_]/g, "\$&")}%`;
+function escapeLike(text) {
+  return text.replace(/[%_\\]/g, (c) => `\\${c}`);
+}
+const likeTerm = (q) => `%${escapeLike(q.trim())}%`;
 
 export async function searchUsers(q) {
   if (!q.trim()) return [];
@@ -307,7 +442,7 @@ export async function searchPosts(q, before) {
   return data || [];
 }
 
-/** Most-engaged feed posts of the last week, one page at a time. */
+/** The week's most engaged-with feed posts (trending_score, then likes), one page at a time. */
 export async function fetchTrending(page = 0) {
   const since = new Date(Date.now() - 7 * 86400000).toISOString();
   const { data, error } = await supabase
@@ -316,10 +451,29 @@ export async function fetchTrending(page = 0) {
     .eq("is_deleted", false)
     .eq("post_type", "feed")
     .gte("created_at", since)
-    .order("view_count", { ascending: false })
+    .order("trending_score", { ascending: false })
+    .order("like_count", { ascending: false })
     .range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE - 1);
   if (error) throw await failure(error, "Couldn't load trending posts");
   return data || [];
+}
+
+/** Hashtags in the week's posts, most used first (Hot Topics). */
+export async function trendingHashtags(limit = 10) {
+  const since = new Date(Date.now() - 7 * 86400000).toISOString();
+  const { data } = await supabase.from("posts_public").select("content").eq("is_deleted", false).eq("post_type", "feed")
+    .gte("created_at", since).ilike("content", "%#%").order("trending_score", { ascending: false }).limit(300);
+  const counts = new Map();
+  for (const r of data || []) {
+    const seen = new Set();
+    for (const m of (r.content || "").matchAll(/#([\p{L}\p{N}_]{2,50})/gu)) {
+      const t = m[1].toLowerCase();
+      if (seen.has(t)) continue;
+      seen.add(t);
+      counts.set(t, (counts.get(t) || 0) + 1);
+    }
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([tag, n]) => ({ tag, n }));
 }
 
 // ── Notifications ────────────────────────────────────────────────────────────
@@ -374,9 +528,12 @@ export async function fetchUsersByIds(ids) {
 // ── Communities ──────────────────────────────────────────────────────────────
 
 const COMMUNITY_COLUMNS =
-  "id, name, description, type, category, image_url, cover_image_url, member_count, members, admins, " +
+  "id, name, description, type, category, tags, image_url, cover_image_url, member_count, members, admins, " +
   "moderators, banned_users, pending_join_requests, visibility, requires_approval, posting_permission, " +
-  "allow_anonymous, allow_comments, is_archived, parent_community_id, created_at, creator_id, max_member_limit";
+  "allow_anonymous, allow_comments, allow_poll_voting, allow_reactions, allow_sharing, allow_subcommunities, " +
+  "subcommunity_creation_permission, is_archived, parent_community_id, is_pending, is_approved, created_at, creator_id, " +
+  "max_member_limit, discussion_layout, quick_reactions, verification_tier, region_scope, country_code, region_code, " +
+  "latitude, longitude, location_name, location_radius, short_id";
 
 // Same list as the app (communities_list_screen.dart).
 export const COMMUNITY_CATEGORIES = [
@@ -396,34 +553,11 @@ export async function fetchMyCommunities(myId) {
   return (data || []).filter((c) => !c.parent_community_id);
 }
 
-export async function discoverCommunities({ q = "", category = null } = {}) {
-  let query = supabase
-    .from("communities")
-    .select(COMMUNITY_COLUMNS)
-    .eq("is_archived", false)
-    .is("parent_community_id", null);
-  if (category) query = query.eq("category", category);
-  if (q.trim()) query = query.ilike("name", likeTerm(q));
-  const { data, error } = await query.order("member_count", { ascending: false }).limit(40);
-  if (error) throw await failure(error, "Couldn't load communities");
-  return data || [];
-}
 
 export async function fetchCommunity(id) {
   const { data, error } = await supabase.from("communities").select(COMMUNITY_COLUMNS).eq("id", id).maybeSingle();
   if (error) throw await failure(error, "Couldn't load this community");
   return data;
-}
-
-export async function fetchSubcommunities(id) {
-  const { data } = await supabase
-    .from("communities")
-    .select("id, name, image_url, member_count")
-    .eq("parent_community_id", id)
-    .eq("is_archived", false)
-    .order("member_count", { ascending: false })
-    .limit(20);
-  return data || [];
 }
 
 /** Your standing in a community, the way the app decides it (CommunityModel). */
@@ -452,19 +586,6 @@ const FLASH_COLUMNS =
   "banned_users, visibility, expires_at, flash_lifecycle_state, location_name, is_archived, parent_community_id, " +
   "created_at, creator_id, max_member_limit, allow_anonymous, starts_at";
 
-export async function fetchLiveFlashes() {
-  const { data, error } = await supabase
-    .from("flash_communities")
-    .select(FLASH_COLUMNS)
-    .eq("is_archived", false)
-    .is("parent_community_id", null)
-    .gt("expires_at", new Date().toISOString())
-    .order("expires_at", { ascending: true })
-    .limit(60);
-  if (error) throw await failure(error, "Couldn't load Flashes");
-  return data || [];
-}
-
 export async function fetchMyFlashes(myId) {
   const { data, error } = await supabase
     .from("flash_communities")
@@ -483,18 +604,6 @@ export async function fetchFlash(id) {
   return data;
 }
 
-/** "Notify me" for a scheduled Flash (reminders push to the phone app). */
-export async function toggleFlashReminder(flashId) {
-  const { data, error } = await supabase.rpc("toggle_flash_reminder", { p_flash: flashId });
-  if (error) throw await failure(error, "Couldn't change the reminder");
-  return data;
-}
-
-export async function flashScheduleInfo(flashId) {
-  const { data } = await supabase.rpc("flash_schedule_info", { p_flash: flashId });
-  return data || null;
-}
-
 export function flashStatus(f, myId) {
   if (!f || !myId) return { role: "none" };
   if ((f.banned_users || []).includes(myId)) return { role: "banned" };
@@ -507,69 +616,6 @@ export function flashStatus(f, myId) {
 
 export const joinFlash = (id) => invoke("flash-join", { communityId: id }, "Couldn't join");
 export const leaveFlash = (id) => invoke("flash-leave", { communityId: id }, "Couldn't leave");
-
-// ── Creating communities & Flashes ───────────────────────────────────────────
-
-async function uploadCommunityImage(file, myId) {
-  if (!file) return null;
-  const types = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
-  if (!types[file.type]) throw new Error("Only JPEG, PNG, WebP or GIF images.");
-  if (file.size > 10 * 1024 * 1024) throw new Error("Images must be under 10 MB.");
-  const path = `${myId}/${crypto.randomUUID()}.${types[file.type]}`;
-  const { error } = await supabase.storage.from("communities").upload(path, file, { contentType: file.type, upsert: false });
-  if (error) throw await failure(error, "Couldn't upload the image");
-  return supabase.storage.from("communities").getPublicUrl(path).data.publicUrl;
-}
-
-export async function createCommunity(myId, f) {
-  const name = f.name.trim();
-  if (name.length < 3 || name.length > 100) throw new Error("Names are 3–100 characters.");
-  if ((f.description || "").length > 2000) throw new Error("Descriptions are up to 2,000 characters.");
-  const iconUrl = await uploadCommunityImage(f.icon, myId);
-  const data = await invoke("community-create", {
-    name,
-    description: f.description?.trim() || null,
-    // As the app: a private community is invite-only.
-    type: f.isPrivate ? "private" : "public",
-    visibility: f.isPrivate ? "inviteOnly" : "public",
-    category: f.category || "Other",
-    tags: [],
-    ...(iconUrl ? { iconUrl } : {}),
-    settings: {
-      requiresApproval: !f.isPrivate && !!f.requiresApproval,
-      postingPermission: f.postingPermission || "everyone",
-      allowAnonymous: f.allowAnonymous !== false,
-    },
-  }, "Couldn't create the community");
-  return data?.community?.id;
-}
-
-export const FLASH_DURATIONS = [
-  { label: "1 hour", hours: 1 }, { label: "3 hours", hours: 3 }, { label: "6 hours", hours: 6 },
-  { label: "12 hours", hours: 12 }, { label: "1 day", hours: 24 }, { label: "3 days", hours: 72 }, { label: "1 week", hours: 168 },
-];
-
-export async function createFlash(myId, f) {
-  const name = f.name.trim();
-  if (name.length < 3 || name.length > 100) throw new Error("Names are 3–100 characters.");
-  const imageUrl = await uploadCommunityImage(f.icon, myId);
-  const limit = f.maxMembers ? Number(f.maxMembers) : null;
-  if (limit !== null && (!Number.isInteger(limit) || limit < 2 || limit > 100000)) throw new Error("Member limit must be between 2 and 100,000.");
-  const data = await invoke("flash-create", {
-    name,
-    description: f.description?.trim() || null,
-    type: "public",
-    trigger: "event",
-    durationSeconds: f.hours * 3600,
-    ...(imageUrl ? { imageUrl } : {}),
-    category: f.category || "General",
-    tags: [],
-    visibility: limit ? "limited" : "public",
-    ...(f.locationName?.trim() ? { locationName: f.locationName.trim().slice(0, 100) } : {}),
-    ...(limit ? { maxMemberLimit: limit } : {}),
-  }, "Couldn't start the Flash");
-  return data?.community?.id;
-}
 
 // ── Saved posts (users.saved_posts, your own row — as the app) ───────────────
 
@@ -634,9 +680,6 @@ export async function rejectJoinRequest(c, userId) {
   notifyCommunity(userId, c.id, "Request declined", "Your request to join the community was declined", "communityJoinRejected");
 }
 
-export const setModerator = (communityId, userId, on) =>
-  invoke("community-update-role", { communityId, userId, action: on ? "add_moderator" : "remove_moderator" }, "Couldn't change the role");
-
 export async function banFromCommunity(communityId, userId) {
   const { error } = await supabase.rpc("ban_community_member", { p_community_id: communityId, p_target_user_id: userId });
   if (error) throw await failure(error, "Couldn't ban");
@@ -677,4 +720,102 @@ export async function report({ myId, type, id, communityId = null, reason, detai
     detailed_description: details.trim().slice(0, 1000) || null,
   });
   if (error) throw await failure(error, "Couldn't send your report");
+}
+
+// ── Muting people (your own users.muted_users list, as the app) ─────────────
+
+export async function setMutedUsers(myId, ids) {
+  const { error } = await supabase.from("users").update({ muted_users: ids }).eq("firebase_uid", myId);
+  if (error) throw await failure(error, "Couldn't update muted accounts");
+}
+
+// ── Hashtags ─────────────────────────────────────────────────────────────────
+
+/** Feed posts with #tag. sort: "top" (paged by offset) | "latest" (paged by time). */
+export async function fetchHashtagPosts(tag, { sort = "top", offset = 0, before = null } = {}) {
+  const { data, error } = await supabase.rpc("hashtag_posts", {
+    p_tag: tag.toLowerCase(), p_sort: sort, p_limit: PAGE_SIZE, p_offset: offset, p_before: before,
+  });
+  if (error) throw await failure(error, "Couldn't load posts");
+  const ids = (data || []).map((r) => r.post_id);
+  if (!ids.length) return [];
+  const { data: rows, error: e2 } = await supabase.from("posts_public").select("*").in("id", ids).eq("is_deleted", false);
+  if (e2) throw await failure(e2, "Couldn't load posts");
+  const order = new Map(ids.map((id, i) => [id, i]));
+  return (rows || []).sort((a, b) => order.get(a.id) - order.get(b.id));
+}
+
+export async function hashtagPostCount(tag) {
+  const { data } = await supabase.rpc("hashtag_post_count", { p_tag: tag.toLowerCase() });
+  return typeof data === "number" ? data : null;
+}
+
+/** Hashtags that start with `prefix`, from recent posts (for the composer's suggestions). */
+export async function hashtagSuggestions(prefix) {
+  const p = prefix.toLowerCase();
+  if (!p) return [];
+  const { data } = await supabase
+    .from("posts_public")
+    .select("content")
+    .eq("is_deleted", false)
+    .ilike("content", `%#${escapeLike(p)}%`)
+    .order("created_at", { ascending: false })
+    .limit(60);
+  const counts = new Map();
+  for (const r of data || []) {
+    for (const m of (r.content || "").matchAll(/#([\p{L}\p{N}_]{2,50})/gu)) {
+      const t = m[1].toLowerCase();
+      if (t.startsWith(p)) counts.set(t, (counts.get(t) || 0) + 1);
+    }
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([t]) => t);
+}
+
+// ── Mentions ─────────────────────────────────────────────────────────────────
+
+/** People to @mention: those you follow first (server-ranked). */
+export async function mentionCandidates(q) {
+  const { data } = await supabase.rpc("mention_candidates", { p_query: q, p_limit: 6 });
+  return data || [];
+}
+
+// ── Videos ───────────────────────────────────────────────────────────────────
+
+/** The Videos feed: posts with a video, ranked by the server. */
+export async function fetchVideoFeed(exclude = []) {
+  const { data, error } = await supabase.rpc("video_feed", { p_exclude: [...exclude].slice(-300), p_limit: 10 });
+  if (error) throw await failure(error, "Couldn't load videos");
+  const ids = (data || []).map((r) => r.post_id);
+  if (!ids.length) return [];
+  const { data: rows } = await supabase.from("posts_public").select("*").in("id", ids).eq("is_deleted", false);
+  const order = new Map(ids.map((id, i) => [id, i]));
+  return (rows || []).sort((a, b) => order.get(a.id) - order.get(b.id));
+}
+
+// ── Feature switches (app_flags, the same table the app reads) ──────────────
+
+let flagsPromise = null;
+export function fetchAppFlags() {
+  flagsPromise ??= supabase
+    .from("app_flags")
+    .select("key, enabled")
+    .then(({ data }) => Object.fromEntries((data || []).map((r) => [r.key, !!r.enabled])))
+    .catch(() => ({}));
+  return flagsPromise;
+}
+
+// ── Announcements (staff turn their own post into a card) ────────────────────
+
+export const ANNOUNCEMENT_KINDS = [
+  { id: "announcement", label: "Announcement", emoji: "📣" },
+  { id: "important", label: "Important", emoji: "⚠️" },
+  { id: "celebration", label: "Celebration", emoji: "🎉" },
+  { id: "event", label: "Event", emoji: "📅" },
+];
+
+/** kind: "discussion" (community post) or "flash"; announcement null removes it. */
+export async function setPostAnnouncement(kind, id, announcement) {
+  const { data, error } = await supabase.rpc("set_post_announcement", { p_kind: kind, p_id: id, p_announcement: announcement });
+  if (error) throw await failure(error, "Couldn't change the announcement");
+  return data;
 }

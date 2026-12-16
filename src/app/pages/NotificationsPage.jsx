@@ -32,16 +32,20 @@ function targetOf(n, people) {
   const d = n.data || {};
   const pick = (...keys) => keys.map((k) => d[k]).find((v) => typeof v === "string" && v);
   const postId = pick("post_id", "postId", "discussionId", "discussion_id");
-  const communityId = pick("communityId", "community_id");
+  const communityId = pick("communityId", "community_id", "action_id");
+  const noticeId = pick("noticeId", "notice_id");
   const flashId = pick("flashId", "flash_id", "flashCommunityId");
   const conversationId = pick("conversationId", "conversation_id");
   const userId = pick("otherUserId", "from_user_id", "userId") || n.from_user_id;
   const t = (n.type || "").toLowerCase();
 
   if (conversationId && UUID.test(conversationId)) return `/messages/${conversationId}`;
-  if (flashId && UUID.test(flashId)) return `/flashes/${flashId}`;
+  if (flashId && UUID.test(flashId)) return postId && UUID.test(postId) ? `/flashes/${flashId}/post/${postId}` : `/flashes/${flashId}`;
   if (communityId && UUID.test(communityId)) {
-    return postId && UUID.test(postId) ? `/communities/${communityId}/post/${postId}` : `/communities/${communityId}`;
+    if (postId && UUID.test(postId)) return `/communities/${communityId}/post/${postId}`;
+    if (noticeId || t.includes("notice")) return `/communities/${communityId}?tab=notices`;
+    if (t.includes("poll")) return `/communities/${communityId}?tab=polls`;
+    return `/communities/${communityId}`;
   }
   if (postId && UUID.test(postId)) return `/post/${postId}`;
   if ((t.includes("follow") || d.screen === "profile") && people[userId]?.username) return `/profile/${people[userId].username}`;

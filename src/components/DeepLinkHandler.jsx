@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { FaApple, FaGooglePlay } from "react-icons/fa";
 import { STORE_LINKS } from "../lib/storeLinks";
+import { appUrl } from "../lib/hosts";
 import Starfield from "./ui/Starfield";
 import Mascot from "./ui/Mascot";
 
@@ -28,14 +29,19 @@ function isMobileUA() {
 // the app, e.g. a friend's link opened on a laptop or before installing.
 export default function DeepLinkHandler({ type, preview = null, title = null, webPath = null }) {
   const location = useLocation();
-  const appUrl = `${APP_SCHEME}${location.pathname}`;
+  const schemeUrl = `${APP_SCHEME}${location.pathname}`;
   const [mobile] = useState(isMobileUA);
   const [trying, setTrying] = useState(mobile);
   const copy = COPY[type] || FALLBACK;
 
   useEffect(() => {
-    if (!isMobileUA()) return;
-    window.location.href = appUrl;
+    // On a computer, a shared post / community / Flash / profile opens
+    // straight in the web app (guests can browse it there).
+    if (!isMobileUA()) {
+      if (webPath) window.location.replace(appUrl(webPath));
+      return;
+    }
+    window.location.href = schemeUrl;
 
     // If the app didn't take over, send people to the store — but only once a
     // real listing exists; until then they stay here and see "coming soon".
@@ -45,7 +51,7 @@ export default function DeepLinkHandler({ type, preview = null, title = null, we
       if (store && document.visibilityState === "visible") window.location.href = store;
     }, 2000);
     return () => clearTimeout(timeout);
-  }, [appUrl]);
+  }, [schemeUrl, webPath]);
 
   const anyStore = STORE_LINKS.android || STORE_LINKS.ios;
 
@@ -75,7 +81,7 @@ export default function DeepLinkHandler({ type, preview = null, title = null, we
           </div>
         ) : (
           mobile && (
-            <a href={appUrl} className="btn-flare mt-10">
+            <a href={schemeUrl} className="btn-flare mt-10">
               Open in the app
             </a>
           )
@@ -83,18 +89,10 @@ export default function DeepLinkHandler({ type, preview = null, title = null, we
 
         {webPath && (
           <div className="mt-6 flex w-full flex-col items-center gap-2">
-            <Link
-              to={`/signup?next=${encodeURIComponent(webPath)}`}
-              className={mobile ? "btn-ghost w-full max-w-xs justify-center" : "btn-flare w-full max-w-xs justify-center"}
-            >
-              Join on the web
-            </Link>
-            <p className="text-sm text-mist">
-              Quick sign-up with Google or your email. Already on Starstreak?{" "}
-              <Link to={`/login?next=${encodeURIComponent(webPath)}`} className="font-semibold text-accent hover:text-gold">
-                Sign in
-              </Link>
-            </p>
+            <a href={appUrl(webPath)} className={mobile ? "btn-ghost w-full max-w-xs justify-center" : "btn-flare w-full max-w-xs justify-center"}>
+              Open on the web
+            </a>
+            <p className="text-sm text-mist">No app needed — see it in your browser at {appUrl("").replace(/^https?:\/\//, "")}.</p>
           </div>
         )}
 

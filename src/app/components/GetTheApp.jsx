@@ -6,9 +6,8 @@ import Mascot from "../../components/ui/Mascot";
 import { STORE_LINKS } from "../../lib/storeLinks";
 
 /**
- * The web app is the lighter version of Starstreak. These point people to the
- * phone app for the full experience (messages, starting communities and
- * Flashes, running a community, polls…).
+ * The web app has everything the phone app has except messages (for now).
+ * These point people to the app for messages and for pushes on their phone.
  */
 
 export function StoreButtons({ small = false }) {
@@ -31,11 +30,7 @@ export function StoreButtons({ small = false }) {
 
 const FEATURES = {
   messages: { pose: "chat", title: "Messages live in the app", body: "Chat privately with end-to-end encryption, share photos, react and reply — all in the Starstreak app." },
-  community: { pose: "celebrate", title: "Start a community in the app", body: "Create your own community, set its rules and invite people from the Starstreak app." },
-  flash: { pose: "stopwatch", title: "Start a Flash in the app", body: "Light up a Flash for a match, a launch or a campus event — straight from the Starstreak app." },
-  manage: { pose: "main", title: "Run your community in the app", body: "Approve members, choose moderators and keep things friendly from the Starstreak app." },
-  poll: { pose: "search", title: "Polls are made in the app", body: "Ask the crowd with a poll from the Starstreak app. You can still vote on polls here." },
-  default: { pose: "wave", title: "Get the full Starstreak", body: "The web is the lighter version. Messages, Flashes, communities and more are waiting in the app." },
+  default: { pose: "wave", title: "Get the Starstreak app", body: "Messages and pushes on your phone are waiting in the app." },
 };
 
 /** Full-page prompt for an app-only feature. */
@@ -92,7 +87,7 @@ export function GetAppNudge({ variant = "card" }) {
     return (
       <div className="flex items-center gap-3 border-b border-line bg-flare/10 px-4 py-2.5 sm:hidden">
         <Mascot pose="wave" float={false} className="h-9 w-9 shrink-0" />
-        <p className="min-w-0 flex-1 text-sm text-star">Get the full Starstreak — messages, Flashes and more.</p>
+        <p className="min-w-0 flex-1 text-sm text-star">Get the app for messages and pushes on your phone.</p>
         <StoreButtons small />
         <button onClick={dismiss} className="text-dust hover:text-star" aria-label="Dismiss"><FiX /></button>
       </div>
@@ -104,8 +99,8 @@ export function GetAppNudge({ variant = "card" }) {
       <div className="flex items-center gap-3">
         <Mascot pose="wave" float={false} className="h-12 w-12 shrink-0" />
         <div>
-          <p className="font-extrabold text-star">Get the full experience</p>
-          <p className="text-sm text-mist">Messages, Flashes, polls and running communities are in the app.</p>
+          <p className="font-extrabold text-star">Get the Starstreak app</p>
+          <p className="text-sm text-mist">Messages, and pushes for Flashes and replies, are on your phone.</p>
         </div>
       </div>
       <div className="mt-3"><StoreButtons small /></div>

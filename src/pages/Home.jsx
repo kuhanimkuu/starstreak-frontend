@@ -1,3 +1,4 @@
+import { appUrl } from "../lib/hosts";
 import { Link } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { FiArrowRight, FiUsers, FiZap, FiLock, FiCompass, FiShield, FiBarChart2, FiEyeOff, FiClock, FiArchive, FiLayers } from "react-icons/fi";
@@ -63,11 +64,11 @@ function Hero() {
             when something’s happening, and archive cleanly when it’s over.
           </p>
           <div className="mt-10 flex flex-wrap gap-4">
-            <Link to="/download" className="btn-flare text-lg">
-              Get the app <FiArrowRight />
-            </Link>
-            <Link to="/features" className="btn-ghost text-lg">
-              See what’s inside
+            <a href={appUrl("/home")} className="btn-flare text-lg">
+              Open Starstreak <FiArrowRight />
+            </a>
+            <Link to="/download" className="btn-ghost text-lg">
+              Get the app
             </Link>
           </div>
           <p className="mt-6 text-sm text-dust">Free to join · Android &amp; iOS · Made in Nairobi</p>

@@ -1,37 +1,50 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { supabase } from "../lib/supabase";
-import { fetchMe, setSavedPosts, unreadNotificationCount } from "./lib/api";
+import {
+  fetchAppFlags, fetchMe, setMutedUsers, setPostFlag, setSavedPosts, unreadNotificationCount,
+} from "./lib/api";
 
 const AppSessionContext = createContext(null);
 
 /**
  * Your own account data for the web app: profile (from the `me` view), who you
- * follow, posts you've hidden, and your block / mute lists — used to filter
- * feeds the same way the phone app does.
+ * follow, posts you've hidden or muted, and your block / mute lists — used to
+ * filter feeds the same way the phone app does.
+ *
+ * Guests (signed out) get the same session with myId = null. They can browse
+ * the feed, communities and Flashes; any action calls `requireAccount`, which
+ * opens the "Join Starstreak" sheet (the app's AuthGuard).
  */
 export function AppSessionProvider({ children }) {
   const { user } = useAuth();
   const [me, setMe] = useState(null);
   const [following, setFollowing] = useState(() => new Set());
   const [hiddenPostIds, setHiddenPostIds] = useState(() => new Set());
+  const [mutedPostIds, setMutedPostIds] = useState(() => new Set());
   const [ready, setReady] = useState(false);
   const [toast, setToast] = useState(null);
   const [unread, setUnread] = useState(0);
   const [lastNotification, setLastNotification] = useState(null);
+  const [joinPrompt, setJoinPrompt] = useState(null);
+  const [flags, setFlags] = useState({});
 
   const reload = useCallback(async () => {
-    if (!user) return;
     const data = await fetchMe();
     setMe(data.me);
     setFollowing(data.following);
     setHiddenPostIds(data.hiddenPostIds);
+    setMutedPostIds(data.mutedPostIds);
     setReady(true);
-  }, [user]);
+  }, []);
 
   useEffect(() => {
     reload().catch(() => setReady(true));
-  }, [reload]);
+  }, [reload, user?.id]);
+
+  useEffect(() => {
+    fetchAppFlags().then(setFlags);
+  }, []);
 
   // Unread notification badge: live via Realtime, re-counted every minute as
   // a fallback (and whenever the tab comes back into view).
@@ -70,45 +83,88 @@ export function AppSessionProvider({ children }) {
     return () => clearTimeout(t);
   }, [toast]);
 
+  /** True when signed in; otherwise shows the sign-up sheet ("…to like posts"). */
+  const requireAccount = useCallback((action = "do that") => {
+    if (user) return true;
+    setJoinPrompt(action);
+    return false;
+  }, [user]);
+
   const value = useMemo(() => {
     const blocked = new Set(me?.blocked_users || []);
     const muted = new Set(me?.muted_users || []);
+    const listToggle = (field, save) => async (id) => {
+      const current = me?.[field] || [];
+      const on = !current.includes(id);
+      const next = on ? [...current, id] : current.filter((x) => x !== id);
+      setMe((m) => ({ ...m, [field]: next }));
+      try {
+        await save(user.id, next);
+        return on;
+      } catch (e) {
+        setMe((m) => ({ ...m, [field]: current }));
+        throw e;
+      }
+    };
     return {
       myId: user?.id || null,
+      isGuest: !user,
       me,
       ready,
+      flags,
       following,
       setFollowing,
       hiddenPostIds,
+      mutedPostIds,
       savedPostIds: new Set(me?.saved_posts || []),
-      /** Save / unsave a post (optimistic). */
-      toggleSaved: async (postId) => {
-        const current = me?.saved_posts || [];
-        const next = current.includes(postId) ? current.filter((id) => id !== postId) : [...current, postId];
-        setMe((m) => ({ ...m, saved_posts: next }));
+      mutedUserIds: muted,
+      blockedUserIds: blocked,
+      /** Save / unsave a post (optimistic). Resolves to the new state. */
+      toggleSaved: listToggle("saved_posts", setSavedPosts),
+      /** Mute / unmute a person (their posts leave your feeds). */
+      toggleMutedUser: listToggle("muted_users", setMutedUsers),
+      /** Mute / unmute notifications for one post. */
+      toggleMutedPost: async (postId) => {
+        const on = !mutedPostIds.has(postId);
+        const change = (add) => (s) => {
+          const n = new Set(s);
+          if (add) n.add(postId);
+          else n.delete(postId);
+          return n;
+        };
+        setMutedPostIds(change(on));
         try {
-          await setSavedPosts(user.id, next);
-          return next.includes(postId);
+          await setPostFlag(postId, user.id, "muted", on);
+          return on;
         } catch (e) {
-          setMe((m) => ({ ...m, saved_posts: current }));
+          setMutedPostIds(change(!on));
           throw e;
         }
       },
       hidePostLocally: (id) => setHiddenPostIds((s) => new Set(s).add(id)),
+      unhidePostLocally: (id) => setHiddenPostIds((s) => {
+        const n = new Set(s);
+        n.delete(id);
+        return n;
+      }),
       reload,
+      setMe,
       notify,
       toast,
       unread,
       setUnread,
       refreshUnread,
       lastNotification,
+      requireAccount,
+      joinPrompt,
+      closeJoinPrompt: () => setJoinPrompt(null),
       /** Feed filter: hidden posts, blocked authors, muted authors (not anonymous ones). */
       isVisible: (p) =>
         !hiddenPostIds.has(p.id) &&
         !(p.author_id && blocked.has(p.author_id)) &&
         (p.is_anonymous || !p.author_id || !muted.has(p.author_id)),
     };
-  }, [user, me, ready, following, hiddenPostIds, reload, notify, toast, unread, refreshUnread, lastNotification]);
+  }, [user, me, ready, flags, following, hiddenPostIds, mutedPostIds, reload, notify, toast, unread, refreshUnread, lastNotification, requireAccount, joinPrompt]);
 
   return <AppSessionContext.Provider value={value}>{children}</AppSessionContext.Provider>;
 }
