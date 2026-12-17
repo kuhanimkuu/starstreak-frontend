@@ -25,7 +25,7 @@ const PILLARS = [
     icon: FiLock,
     pose: "wave",
     title: "Private messages",
-    body: "End-to-end encrypted DMs with typing indicators and online status. Only you and them.",
+    body: "Encrypted one-to-one DMs with typing indicators and online status.",
   },
 ];
 

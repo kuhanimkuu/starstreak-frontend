@@ -9,7 +9,7 @@ import { STORE_LINKS } from "../lib/storeLinks";
 const INCLUDED = [
   "Communities & sub-communities",
   "Live Flashes",
-  "End-to-end encrypted messages",
+  "Encrypted one-to-one messages",
   "Feed with posts, polls & media",
   "Anonymous posting",
   "Privacy & data controls",

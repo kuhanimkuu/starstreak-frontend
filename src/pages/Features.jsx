@@ -49,9 +49,9 @@ const FEATURES = [
     id: "messages",
     icon: FiMessageCircle,
     title: "Private messages",
-    tag: "End-to-end encrypted",
-    body: "Direct messages are encrypted end to end — only you and the person you’re talking to can read them. Typing indicators and online status make it feel alive.",
-    points: ["End-to-end encryption", "Typing & online indicators", "Media, reactions and stickers"],
+    tag: "Encrypted",
+    body: "One-to-one messages are encrypted on your phone before they’re sent. Typing indicators and online status make it feel alive.",
+    points: ["Encrypted one-to-one messages", "Typing & online indicators", "Media, reactions and stickers"],
     visual: { phone: "chat" },
   },
   {

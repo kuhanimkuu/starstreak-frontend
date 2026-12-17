@@ -93,7 +93,7 @@ export default function Privacy() {
                   <li><strong>Account Information:</strong> name, username, email, password, date of birth, and profile details.</li>
                   <li><strong>Profile Content:</strong> bio, interests, avatars, and other profile elements.</li>
                   <li><strong>Posts & Media:</strong> text posts, comments, photos, videos, polls, and other user-generated content.</li>
-                  <li><strong>Messages:</strong> direct messages are end-to-end encrypted and inaccessible to Starstreak.</li>
+                  <li><strong>Messages:</strong> one-to-one text messages are encrypted on your device before they’re sent. We keep a backup of your message key so you can restore your chats on a new device, so this is not end-to-end encryption. We don’t read message content unless we’re legally required to, and then only our reports team, working with our legal team, can access it. Group chats and media in messages are protected in transit and stored on encrypted servers.</li>
                   <li><strong>Reports & Feedback:</strong> content moderation reports, safety concerns, and support requests.</li>
                 </ul>
               </section>
@@ -150,7 +150,7 @@ export default function Privacy() {
               </section>
               <section id="security" className="mb-8">
                 <h2>11. Security Measures</h2>
-                <p>We implement end-to-end encryption for direct messages, TLS in transit, encryption at rest, Row-Level Security, role-based access controls, and regular security reviews.</p>
+                <p>We encrypt one-to-one direct messages on your device, and use TLS in transit, encryption at rest, Row-Level Security, role-based access controls, and regular security reviews.</p>
               </section>
               <section id="transfers" className="mb-8">
                 <h2>12. International Data Transfers</h2>

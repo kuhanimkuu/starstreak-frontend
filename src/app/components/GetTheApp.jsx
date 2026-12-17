@@ -29,7 +29,7 @@ export function StoreButtons({ small = false }) {
 }
 
 const FEATURES = {
-  messages: { pose: "chat", title: "Messages live in the app", body: "Chat privately with end-to-end encryption, share photos, react and reply — all in the Starstreak app." },
+  messages: { pose: "chat", title: "Messages live in the app", body: "Chat privately, share photos, react and reply — all in the Starstreak app." },
   default: { pose: "wave", title: "Get the Starstreak app", body: "Messages and pushes on your phone are waiting in the app." },
 };
 

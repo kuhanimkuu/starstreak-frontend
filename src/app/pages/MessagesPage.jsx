@@ -151,7 +151,7 @@ function ConversationList({ keys, activeId, onNew }) {
         {list?.length === 0 && (
           <div className="px-8 py-14 text-center">
             <p className="text-xl font-extrabold">No chats yet</p>
-            <p className="mt-2 text-sm text-mist">Messages between two people are end-to-end encrypted.</p>
+            <p className="mt-2 text-sm text-mist">Messages between two people are encrypted.</p>
             <button onClick={onNew} className="btn-flare mt-5 !py-2.5 text-sm">Start a chat</button>
           </div>
         )}
@@ -444,7 +444,7 @@ function Chat({ conversationId, keys }) {
             <div className="min-w-0">
               <p className="truncate font-bold text-star">{title}</p>
               <p className={`text-xs ${typing ? "italic text-purple-300" : isOnline(other) ? "text-emerald-400" : "text-dust"}`}>
-                {typing ? "typing…" : isOnline(other) ? "online" : "🔒 End-to-end encrypted"}
+                {typing ? "typing…" : isOnline(other) ? "online" : "🔒 Encrypted"}
               </p>
             </div>
           </Link>
@@ -478,7 +478,7 @@ function Chat({ conversationId, keys }) {
         )}
         {!messages.length && (
           <p className="py-10 text-center text-sm text-dust">
-            {info.is_group_chat ? "Say hi to the group 👋" : "🔒 Messages here are end-to-end encrypted. Say hi 👋"}
+            {info.is_group_chat ? "Say hi to the group 👋" : "🔒 Messages here are encrypted. Say hi 👋"}
           </p>
         )}
         {messages.map((m) => {
@@ -603,7 +603,7 @@ export default function MessagesPage() {
             <div className="flex flex-1 flex-col items-center justify-center px-8 text-center">
               <FiLock className="text-3xl text-flare" />
               <p className="mt-3 text-xl font-extrabold">Your messages</p>
-              <p className="mt-1 max-w-xs text-sm text-mist">Private chats between two people are end-to-end encrypted — only you and them can read them.</p>
+              <p className="mt-1 max-w-xs text-sm text-mist">Private chats between two people are encrypted, and only the people in a chat can see it.</p>
               <button onClick={() => setNewChat(true)} className="btn-flare mt-5 !py-2.5 text-sm">New message</button>
             </div>
           )}

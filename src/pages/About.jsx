@@ -18,7 +18,7 @@ const STORY = [
   },
   {
     title: "Conversations that matter",
-    body: "End-to-end encrypted messages, polls and reactions make staying connected feel natural — built for real interaction, not empty scrolling.",
+    body: "Encrypted messages, polls and reactions make staying connected feel natural — built for real interaction, not empty scrolling.",
   },
 ];
 

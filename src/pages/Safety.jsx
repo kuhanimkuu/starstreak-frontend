@@ -16,8 +16,8 @@ const TOOLS = [
   },
   {
     icon: FiLock,
-    title: "Encrypted messages",
-    body: "Private messages are end-to-end encrypted — only you and the person you’re talking to can read them.",
+    title: "Private messages",
+    body: "One-to-one messages are encrypted before they leave your phone, and other users can’t see conversations they’re not part of.",
   },
   {
     icon: FiEyeOff,
