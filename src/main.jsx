@@ -109,6 +109,7 @@ const CreateCommunityPage = lazy(() => import("./app/pages/CreateCommunityPage")
 const CreateFlashPage = lazy(() => import("./app/pages/CreateFlashPage"));
 const AccountPage = lazy(() => import("./app/pages/AccountPage"));
 const JoinCommunityPage = lazy(() => import("./app/pages/JoinCommunityPage"));
+const JoinGroupPage = lazy(() => import("./app/pages/JoinGroupPage"));
 const VideosPage = lazy(() => import("./app/pages/VideosPage"));
 
 import "./styles/globals.css";
@@ -167,6 +168,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(
             <Route path="/communities"                          element={<CommunitiesPage />} />
             <Route path="/communities/new"                      element={<CreateCommunityPage />} />
             <Route path="/join-community/:code"                 element={<JoinCommunityPage />} />
+            <Route path="/join-group/:code"                     element={<JoinGroupPage />} />
             <Route path="/communities/:communityId"             element={<CommunityPage />} />
             <Route path="/communities/:communityId/post/:postId" element={<PostPage kind="community" />} />
             <Route path="/flashes"                              element={<FlashesPage />} />

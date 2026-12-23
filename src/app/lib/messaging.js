@@ -665,9 +665,7 @@ async function afterGroupChanges(conversationId, groupName, results, myName, cre
     const names = await namesOf(added);
     await systemMessage(conversationId, `${names.join(", ")} ${added.length === 1 ? "was" : "were"} added by ${myName}`);
   }
-  for (const id of added) {
-    notifyUser(id, "Added to a group", `${myName} added you to "${groupName}"`, "message", { conversationId, screen: "chat", otherUserName: groupName });
-  }
+  // "Added to a group" comes from the database (notify_group_membership).
   for (const id of invited) {
     notifyUser(id, "Group invite", `${myName} invited you to join "${groupName}"`, "group_invite", { screen: "message_requests" });
   }
@@ -719,10 +717,8 @@ export async function setGroupAdmin(conversation, userId, on) {
   const conv = await groupRow(conversation.id);
   const admins = new Set(conv.group_admins || []);
   if (on) admins.add(userId); else admins.delete(userId);
+  // The database tells them (notify_group_admins_changed).
   await updateGroupInfo(conversation.id, { group_admins: [...admins] });
-  notifyUser(userId, on ? "Promoted to group admin" : "Group admin role removed",
-    on ? "You can now manage this group chat" : "You are no longer an admin in this group chat", "message",
-    { conversationId: conversation.id, screen: "chat", otherUserName: conv.group_name || "Group Chat" });
 }
 
 export async function removeGroupMember(conversation, member, me) {
@@ -731,9 +727,8 @@ export async function removeGroupMember(conversation, member, me) {
   await updateGroupInfo(conversation.id, {}).catch(() => {});
   const name = member.display_name || "Someone";
   const by = me?.display_name || "Someone";
+  // The database tells them (notify_group_membership).
   await systemMessage(conversation.id, `${name} was removed by ${by}`);
-  notifyUser(member.user_id, "Removed from group chat", `${by} removed you from a group chat`, "message",
-    { conversationId: conversation.id, screen: "chat", otherUserName: conversation.group_name || "Group Chat" });
 }
 
 /** Leave a group, handing over admin and creator roles first (the app's leaveGroupChat). */
@@ -795,6 +790,20 @@ export async function pendingInvites(conversationId) {
   const { data: users } = await supabase.from("users").select("firebase_uid, display_name, username, avatar_url").in("firebase_uid", list.map((r) => r.invitee_id));
   const byId = Object.fromEntries((users || []).map((u) => [u.firebase_uid, u]));
   return list.map((r) => ({ ...r, display_name: byId[r.invitee_id]?.display_name || byId[r.invitee_id]?.username || "User", avatar_url: byId[r.invitee_id]?.avatar_url }));
+}
+
+/** What an invite link opens (group_invite_preview), or null when it isn't valid. */
+export async function previewGroupInvite(code) {
+  if (!/^[A-Za-z0-9_-]{4,64}$/.test(code || "")) return null;
+  const data = await rpc("group_invite_preview", { p_code: code }, "Couldn't open this invite");
+  return (Array.isArray(data) ? data[0] : data) || null;
+}
+
+/** Join a group with its invite link; returns the chat's id. The server adds you (redeem_group_invite_slot). */
+export async function joinGroupByLink(code) {
+  const res = await rpc("redeem_group_invite_slot", { p_code: code }, "Couldn't join the group");
+  if (!res?.success) throw new Error(res?.reason || "This invite link isn't valid anymore.");
+  return String(res.conversationId);
 }
 
 export const cancelGroupInvite = (inviteId) => rpc("cancel_group_invite", { p_invite_id: inviteId }, "Couldn't cancel the invite");

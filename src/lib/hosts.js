@@ -41,7 +41,7 @@ export const mainUrl = (path = "/") => `${mainOrigin()}${path}`;
 // Pages of the web app (served on app.<domain>).
 const APP_PREFIXES = [
   "/home", "/post/", "/profile/", "/explore", "/saved", "/notifications", "/messages", "/communities", "/flashes",
-  "/hashtag/", "/videos", "/account", "/join-community/", "/login", "/signup", "/welcome", "/forgot-password",
+  "/hashtag/", "/videos", "/account", "/join-community/", "/join-group/", "/login", "/signup", "/welcome", "/forgot-password",
   "/reset-password", "/app",
 ];
 // The old account pages on the product site: now the web app's own.
