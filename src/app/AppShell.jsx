@@ -14,6 +14,7 @@ import BadgeCelebrator from "./components/BadgeCelebrator";
 import { supabase } from "../lib/supabase";
 import { fetchCommunity, fetchFlash, fetchSuggestions } from "./lib/api";
 import { communityAdapter, flashAdapter } from "./lib/adapters";
+import { forgetWebDevice } from "./lib/messaging";
 import { useAppSession } from "./AppSession";
 
 const NAV = [
@@ -123,8 +124,33 @@ function Badge({ count }) {
   );
 }
 
-export default function AppShell({ children, title, wide = false }) {
+/** Chats with unread messages (the app's chats tab badge). */
+function useUnreadChats(myId) {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    if (!myId) return undefined;
+    const load = () => supabase.from("conversation_participants").select("conversation_id", { count: "exact", head: true })
+      .eq("user_id", myId).gt("unread_count", 0)
+      .then(({ count: n }) => setCount(n || 0), () => {});
+    load();
+    const channel = supabase
+      .channel(`web-unread-chats:${myId}:${Date.now()}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "conversation_participants", filter: `user_id=eq.${myId}` }, load)
+      .subscribe();
+    const timer = setInterval(load, 60000);
+    return () => { supabase.removeChannel(channel); clearInterval(timer); };
+  }, [myId]);
+  return count;
+}
+
+/**
+ * `fit`: the page fills the screen itself (no "get the app" banner, no extra
+ * bottom padding). `bare`: on phones, also no top bar, tab bar or Post
+ * button (an open chat, like the app's chat screen).
+ */
+export default function AppShell({ children, title, wide = false, fit = false, bare = false }) {
   const { me, myId, unread, isGuest, requireAccount } = useAppSession();
+  const unreadChats = useUnreadChats(myId);
   const navigate = useNavigate();
   const location = useLocation();
   const [composing, setComposing] = useState(null); // null | { space?, repost? }
@@ -141,6 +167,7 @@ export default function AppShell({ children, title, wide = false }) {
   }, [title, unread]);
 
   async function logout() {
+    await forgetWebDevice(myId);
     await supabase.auth.signOut();
     navigate("/login");
   }
@@ -181,6 +208,7 @@ export default function AppShell({ children, title, wide = false }) {
                     <span className="relative">
                       <Icon className={isActive ? "text-flare" : ""} />
                       {to === "/notifications" && <Badge count={unread} />}
+                      {to === "/messages" && <Badge count={unreadChats} />}
                     </span>
                     <span className="hidden text-[19px] xl:inline">{label}</span>
                   </>
@@ -213,16 +241,16 @@ export default function AppShell({ children, title, wide = false }) {
         </header>
 
         {/* Main column */}
-        <main className={`min-h-screen w-full min-w-0 border-line pb-20 sm:border-x sm:pb-0 ${wide ? "max-w-[920px]" : "max-w-[600px]"}`}>
+        <main className={`min-h-screen w-full min-w-0 border-line sm:border-x sm:pb-0 ${fit || bare ? "" : "pb-20"} ${wide ? "max-w-[920px]" : "max-w-[600px]"}`}>
           {/* Mobile top bar */}
-          <div className="sticky top-0 z-40 flex items-center justify-between border-b border-line bg-night-900/85 px-4 py-2 backdrop-blur sm:hidden">
+          <div className={`sticky top-0 z-40 items-center justify-between border-b border-line bg-night-900/85 px-4 py-2 backdrop-blur sm:hidden ${bare ? "hidden" : "flex"}`}>
             <button onClick={() => setDrawer(true)} aria-label="Open menu" aria-expanded={drawer}>
               <Avatar size="sm" src={me?.avatar_url} name={me?.display_name} />
             </button>
             <Link to="/home" aria-label="Starstreak home"><FlarelyMark size={30} /></Link>
             <span className="w-9" aria-hidden />
           </div>
-          <GetAppNudge variant="banner" />
+          {!fit && !bare && <GetAppNudge variant="banner" />}
           {children}
         </main>
 
@@ -251,11 +279,13 @@ export default function AppShell({ children, title, wide = false }) {
       </div>
 
       {/* Mobile bottom bar + compose */}
-      <button onClick={compose} aria-label="New post"
-              className="fixed bottom-20 right-4 z-40 grid h-14 w-14 place-items-center rounded-full bg-flare-gradient text-night-950 shadow-flare sm:hidden">
-        <FiFeather size={22} />
-      </button>
-      <nav className="fixed inset-x-0 bottom-0 z-40 flex justify-around border-t border-line bg-night-900/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden">
+      {!fit && !bare && (
+        <button onClick={compose} aria-label="New post"
+                className="fixed bottom-20 right-4 z-40 grid h-14 w-14 place-items-center rounded-full bg-flare-gradient text-night-950 shadow-flare sm:hidden">
+          <FiFeather size={22} />
+        </button>
+      )}
+      <nav className={`fixed inset-x-0 bottom-0 z-40 justify-around border-t border-line bg-night-900/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden ${bare ? "hidden" : "flex"}`}>
         {bottomItems.map(({ to, label, icon: Icon }) => (
           <NavLink key={to} to={to} aria-label={label}
                    className={({ isActive }) => `grid h-14 flex-1 place-items-center text-[22px] ${isActive ? "text-flare" : "text-mist"}`}>
@@ -283,6 +313,7 @@ export default function AppShell({ children, title, wide = false }) {
               <NavLink key={label} to={to}
                        className={({ isActive }) => `flex items-center gap-4 rounded-xl px-3 py-3 text-lg ${isActive ? "bg-night-800 font-bold text-flare" : "text-star"}`}>
                 <Icon /> {label}
+                {to === "/messages" && unreadChats > 0 && <span className="ml-auto rounded-full bg-flare px-2 text-xs font-bold text-night-950">{unreadChats}</span>}
               </NavLink>
             ))}
             {isGuest ? (

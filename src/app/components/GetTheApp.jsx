@@ -6,8 +6,8 @@ import Mascot from "../../components/ui/Mascot";
 import { STORE_LINKS } from "../../lib/storeLinks";
 
 /**
- * The web app has everything the phone app has except messages (for now).
- * These point people to the app for messages and for pushes on their phone.
+ * The web app has everything the phone app has. These point people to the
+ * app for pushes on their phone.
  */
 
 export function StoreButtons({ small = false }) {
@@ -30,7 +30,7 @@ export function StoreButtons({ small = false }) {
 
 const FEATURES = {
   messages: { pose: "chat", title: "Messages live in the app", body: "Chat privately, share photos, react and reply — all in the Starstreak app." },
-  default: { pose: "wave", title: "Get the Starstreak app", body: "Messages and pushes on your phone are waiting in the app." },
+  default: { pose: "wave", title: "Get the Starstreak app", body: "Pushes for messages, Flashes and replies are waiting in the app." },
 };
 
 /** Full-page prompt for an app-only feature. */
@@ -87,7 +87,7 @@ export function GetAppNudge({ variant = "card" }) {
     return (
       <div className="flex items-center gap-3 border-b border-line bg-flare/10 px-4 py-2.5 sm:hidden">
         <Mascot pose="wave" float={false} className="h-9 w-9 shrink-0" />
-        <p className="min-w-0 flex-1 text-sm text-star">Get the app for messages and pushes on your phone.</p>
+        <p className="min-w-0 flex-1 text-sm text-star">Get the app for pushes on your phone.</p>
         <StoreButtons small />
         <button onClick={dismiss} className="text-dust hover:text-star" aria-label="Dismiss"><FiX /></button>
       </div>
@@ -100,7 +100,7 @@ export function GetAppNudge({ variant = "card" }) {
         <Mascot pose="wave" float={false} className="h-12 w-12 shrink-0" />
         <div>
           <p className="font-extrabold text-star">Get the Starstreak app</p>
-          <p className="text-sm text-mist">Messages, and pushes for Flashes and replies, are on your phone.</p>
+          <p className="text-sm text-mist">Get pushes for messages, Flashes and replies on your phone.</p>
         </div>
       </div>
       <div className="mt-3"><StoreButtons small /></div>

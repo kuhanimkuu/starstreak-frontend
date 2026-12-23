@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   FiBriefcase, FiBookOpen, FiCalendar, FiFlag, FiMoreHorizontal, FiShare2, FiSlash, FiVolumeX, FiVolume2, FiX, FiSettings,
 } from "react-icons/fi";
@@ -20,11 +20,33 @@ import { RoleBadge } from "../components/Announcement";
 import { Toggle } from "../components/FormBits";
 import { roleIn } from "../lib/roles";
 import { useCountdown } from "../lib/countdown";
-import { FiBookmark, FiBell, FiEdit2, FiFileText, FiZap, FiUsers, FiAlertTriangle, FiUserX } from "react-icons/fi";
+import { FiBookmark, FiBell, FiEdit2, FiFileText, FiZap, FiUsers, FiAlertTriangle, FiUserX, FiMail } from "react-icons/fi";
 import { compact } from "../lib/format";
+import { startConversation } from "../lib/messaging";
 import { useAppSession } from "../AppSession";
 
 const USERNAME = /^[A-Za-z0-9_.]{1,30}$/;
+
+/** Opens your chat with them, starting one if needed (the app's profile Message button). */
+function MessageButton({ user }) {
+  const { me, notify, requireAccount } = useAppSession();
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  async function open() {
+    if (!requireAccount("send messages") || busy) return;
+    setBusy(true);
+    try {
+      navigate(`/messages/${await startConversation(me, user)}`);
+    } catch (e) {
+      notify(e.message, "error");
+      setBusy(false);
+    }
+  }
+  return (
+    <button onClick={open} disabled={busy} aria-label="Message" title="Message"
+            className="grid h-9 w-9 place-items-center rounded-full border border-night-600 text-mist hover:text-star disabled:opacity-50"><FiMail /></button>
+  );
+}
 
 /** Followers or following (the app's FollowListScreen). */
 function FollowListDialog({ user, which, onClose }) {
@@ -266,7 +288,12 @@ export default function ProfilePage() {
             ) : (
               block === "blocked_by_me" ? (
                 <button onClick={toggleBlock} className="rounded-full border border-red-500/60 bg-red-500/10 px-4 py-2 text-sm font-semibold text-red-400">Unblock</button>
-              ) : !blocked && <FollowButton userId={uid} onChange={(d) => setFollowers((f) => Math.max(0, f + d))} />
+              ) : !blocked && (
+                <>
+                  <MessageButton user={user} />
+                  <FollowButton userId={uid} onChange={(d) => setFollowers((f) => Math.max(0, f + d))} />
+                </>
+              )
             )}
           </div>
         </div>

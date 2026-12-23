@@ -455,7 +455,7 @@ export default function PostCard({ post: initial, detail = false, onRemoved, ada
                       onPick={pickReaction} onClear={clearReaction} onClose={() => setTray(false)} />
       )}
       {sharing && (
-        <ShareSheet post={post} media={media} canRepost={canRepost} url={() => adapter.shareUrl(post)}
+        <ShareSheet post={post} media={media} canRepost={canRepost} feedPost={adapter.kind === "feed"} url={() => adapter.shareUrl(post)}
                     onShared={() => {
                       setShares((s) => s + 1);
                       adapter.share?.(post)?.catch(() => {});

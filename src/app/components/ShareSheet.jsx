@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
-import { FiCopy, FiEdit3, FiRepeat, FiShare, FiUsers, FiX, FiZap } from "react-icons/fi";
+import { FiCopy, FiEdit3, FiRepeat, FiSend, FiShare, FiUsers, FiX, FiZap } from "react-icons/fi";
 import { CommunityIcon } from "./CommunityIcon";
 import { createPost, fetchMyCommunities, fetchMyFlashes } from "../lib/api";
 import { useAppSession } from "../AppSession";
 import { openComposer, repostSource } from "../lib/compose";
+import { pickedConversation, sendLink, sendSharedPost } from "../lib/messaging";
+import { ChatPicker, Dialog } from "./messages/Bits";
 
 function Row({ icon: Icon, title, subtitle, onClick, disabled }) {
   return (
@@ -18,13 +20,16 @@ function Row({ icon: Icon, title, subtitle, onClick, disabled }) {
 }
 
 /**
- * The app's share drawer (nexora_share_sheet.dart), without "send to a chat"
- * (messages stay in the app for now): repost, quote, post in one of your
- * communities or Flashes, copy the link, or share it elsewhere.
- * `post` + `media` share a post; `link` (+ title) shares a community or Flash.
+ * The app's share drawer (nexora_share_sheet.dart): repost, quote, send in a
+ * chat, post in one of your communities or Flashes, copy the link, or share
+ * it elsewhere. `post` + `media` share a post (`feedPost`: a main-feed post,
+ * sent into chats as a post card; others go as their link); `url` (+ title)
+ * shares a community or Flash.
  */
-export default function ShareSheet({ post, media, url, title = "Share", canRepost = false, onShared, onClose }) {
-  const { myId, notify, isGuest } = useAppSession();
+export default function ShareSheet({ post, media, url, title = "Share", canRepost = false, feedPost = false, onShared, onClose }) {
+  const { me, myId, notify, isGuest } = useAppSession();
+  const [chats, setChats] = useState(false);
+  const [sent, setSent] = useState({});
   const [spaces, setSpaces] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -83,6 +88,29 @@ export default function ShareSheet({ post, media, url, title = "Share", canRepos
     }
   }
 
+  async function sendToChat(c) {
+    setSent((st) => ({ ...st, [c.conversation_id]: "sending" }));
+    try {
+      const args = { conversation: pickedConversation(c), me, myId };
+      if (post && feedPost) await sendSharedPost(args, post);
+      else await sendLink(args, await url(), post ? (post.content || "").slice(0, 120) : title.replace(/^Share /, ""));
+      if (!Object.values(sent).includes("sent")) onShared?.();
+      setSent((st) => ({ ...st, [c.conversation_id]: "sent" }));
+    } catch (e) {
+      notify(e.message || "Couldn't send it. Try again.", "error");
+      setSent((st) => ({ ...st, [c.conversation_id]: "failed" }));
+    }
+  }
+
+  if (chats) {
+    return (
+      <Dialog title="Send in a chat" onClose={onClose}
+              footer={<button onClick={onClose} className="btn-ghost w-full !py-2 text-sm">{Object.values(sent).includes("sent") ? "Done" : "Cancel"}</button>}>
+        <ChatPicker onPick={sendToChat} states={sent} />
+      </Dialog>
+    );
+  }
+
   function postIn(space) {
     onClose();
     openComposer({ space: { kind: space.kind, id: space.id, name: space.name }, repost: src });
@@ -125,6 +153,7 @@ export default function ShareSheet({ post, media, url, title = "Share", canRepos
           </div>
         )}
         <div className="mt-1 border-t border-line pt-2">
+          {!isGuest && <Row icon={FiSend} title="Send in a chat" subtitle="To a person or a group" onClick={() => setChats(true)} />}
           <Row icon={FiCopy} title="Copy link" onClick={copy} />
           <Row icon={FiShare} title="Share via…" subtitle="Other apps, email and more" onClick={shareOut} />
         </div>

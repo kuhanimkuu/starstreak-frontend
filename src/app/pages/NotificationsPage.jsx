@@ -39,6 +39,7 @@ function targetOf(n, people) {
   const userId = pick("otherUserId", "from_user_id", "userId") || n.from_user_id;
   const t = (n.type || "").toLowerCase();
 
+  if (t === "dm_request" || t === "group_invite" || d.screen === "dm_requests" || d.screen === "message_requests") return "/messages/requests";
   if (conversationId && UUID.test(conversationId)) return `/messages/${conversationId}`;
   if (flashId && UUID.test(flashId)) return postId && UUID.test(postId) ? `/flashes/${flashId}/post/${postId}` : `/flashes/${flashId}`;
   if (communityId && UUID.test(communityId)) {

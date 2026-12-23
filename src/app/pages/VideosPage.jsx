@@ -95,7 +95,7 @@ function VideoItem({ post, sound, onToggleSound }) {
         </button>
       </div>
       {sharing && (
-        <ShareSheet post={post} media={media} canRepost={!anonymous && !post.community_id}
+        <ShareSheet post={post} media={media} canRepost={!anonymous && !post.community_id} feedPost={!post.community_id}
                     url={() => feedAdapter.shareUrl(post)} onClose={() => setSharing(false)} />
       )}
     </section>

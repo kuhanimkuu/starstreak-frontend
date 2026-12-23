@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
-  FiUser, FiMail, FiLock, FiBell, FiSlash, FiMapPin, FiDownload, FiTrash2, FiLogOut, FiEyeOff, FiChevronRight, FiFileText,
+  FiUser, FiMail, FiLock, FiBell, FiSlash, FiMapPin, FiDownload, FiTrash2, FiLogOut, FiChevronRight, FiFileText,
   FiShield, FiHelpCircle, FiCheck, FiNavigation,
 } from "react-icons/fi";
 import AppShell from "../AppShell";
@@ -17,6 +17,7 @@ import {
 } from "../lib/people";
 import { countryName, loadMyLocation, recordGpsFix, takeGpsFix } from "../lib/location";
 import Creators from "../components/Creators";
+import { forgetWebDevice } from "../lib/messaging";
 import { useAppSession } from "../AppSession";
 
 function Row({ icon: Icon, title, subtitle, to, onClick, danger }) {
@@ -51,6 +52,7 @@ function Home({ account, onChanged }) {
 
   async function logout() {
     if (!window.confirm("Log out of Starstreak on this browser?")) return;
+    await forgetWebDevice(myId);
     await supabase.auth.signOut();
     navigate("/login");
   }
@@ -430,7 +432,6 @@ export default function AccountPage() {
       {account === null && <Spinner />}
       {account === false && <p className="px-8 py-16 text-center text-mist">Couldn't load your account. Try again.</p>}
       {account && (s ? <s.C account={account} onChanged={load} /> : <Home account={account} onChanged={load} />)}
-      {account && !s && <p className="px-4 py-6 text-center text-xs text-dust"><FiEyeOff className="mr-1 inline" /> Messages stay in the Starstreak app for now.</p>}
     </AppShell>
   );
 }

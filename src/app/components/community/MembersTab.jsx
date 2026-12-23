@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { FiCheck, FiX, FiMoreVertical } from "react-icons/fi";
 import Avatar from "../Avatar";
 import { Spinner } from "../Feed";
@@ -12,7 +12,44 @@ import { changeRole, removeMember } from "../../lib/communities";
 import { roleIn } from "../../lib/roles";
 import { timeAgo } from "../../lib/format";
 import { useAppSession } from "../../AppSession";
-import { FiShield, FiSlash, FiUserMinus, FiArrowDown, FiArrowUp, FiUser } from "react-icons/fi";
+import { FiShield, FiSlash, FiUserMinus, FiArrowDown, FiArrowUp, FiUser, FiMail } from "react-icons/fi";
+import { existingConversationId, pendingRequestBetween, sendDmRequest } from "../../lib/messaging";
+import { Dialog } from "../messages/Bits";
+
+/** Write a message request to a member (the app's "Send Message" for members). */
+function RequestDialog({ user, onClose }) {
+  const { me, notify } = useAppSession();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const name = user.display_name || user.username || "this member";
+  async function send() {
+    setBusy(true);
+    try {
+      await sendDmRequest({ me, to: user, text });
+      notify(`Message request sent to ${name}`);
+      onClose();
+    } catch (e) {
+      notify(e.message, "error");
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog title={`Send message to ${name}`} onClose={onClose}
+            footer={(
+              <div className="flex gap-2">
+                <button onClick={onClose} className="btn-ghost flex-1 !py-2.5 text-sm">Cancel</button>
+                <button onClick={send} disabled={busy || !text.trim()} className="btn-flare flex-1 !py-2.5 text-sm disabled:opacity-50">{busy ? "Sending…" : "Send request"}</button>
+              </div>
+            )}>
+      <div className="p-4">
+        <p className="text-sm text-mist">Your message will be sent as a request. {name} can choose to accept or decline it.</p>
+        <textarea autoFocus value={text} onChange={(e) => setText(e.target.value)} maxLength={500} rows={4} placeholder="Type your message…"
+                  className="mt-3 w-full resize-none rounded-xl border border-night-600 bg-night-850 px-4 py-2.5 text-star focus:border-flare focus:outline-none" />
+        <p className="text-right text-xs text-dust">{text.length}/500</p>
+      </div>
+    </Dialog>
+  );
+}
 
 function Person({ user, fallback, sub, role, children }) {
   const name = user?.display_name || fallback || "Starstreak user";
@@ -44,6 +81,8 @@ const btn = "flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs fon
  */
 export default function MembersTab({ community: c, onChanged }) {
   const { myId, notify } = useAppSession();
+  const navigate = useNavigate();
+  const [requesting, setRequesting] = useState(null);
   const [members, setMembers] = useState(null);
   const [requesters, setRequesters] = useState({});
   const [busy, setBusy] = useState(null);
@@ -82,6 +121,22 @@ export default function MembersTab({ community: c, onChanged }) {
     }
   }
 
+  async function messageMember(m) {
+    try {
+      const chat = await existingConversationId(myId, m.user_id);
+      if (chat) { navigate(`/messages/${chat}`); return; }
+      const pending = await pendingRequestBetween(myId, m.user_id);
+      const name = m.user?.display_name || "this member";
+      if (pending) {
+        notify(pending.from_user_id === myId ? `You already sent a message request to ${name}` : `${name} has sent you a message request. Check your message requests.`);
+        return;
+      }
+      setRequesting({ ...m.user, firebase_uid: m.user_id });
+    } catch (e) {
+      notify(e.message || "Something went wrong. Try again.", "error");
+    }
+  }
+
   if (!members) return <Spinner />;
   const active = members.filter((m) => !m.is_banned);
   const banned = members.filter((m) => m.is_banned);
@@ -94,6 +149,7 @@ export default function MembersTab({ community: c, onChanged }) {
     if (m.user_id === myId || role === "owner" || !isStaff) return [];
     const items = [];
     if (m.user?.username) items.push({ icon: FiUser, label: "View profile", onClick: () => window.location.assign(`/profile/${m.user.username}`) });
+    if (m.user) items.push({ icon: FiMail, label: "Send message", onClick: () => messageMember(m) });
     if (isAdmin) {
       if (!role) {
         items.push({ icon: FiArrowUp, label: "Promote to Moderator", onClick: () => run(`m${m.user_id}`, () => changeRole(c.id, m.user_id, "add_moderator"), `${name} is now a moderator`) });
@@ -165,6 +221,7 @@ export default function MembersTab({ community: c, onChanged }) {
           ))}
         </>
       )}
+      {requesting && <RequestDialog user={requesting} onClose={() => setRequesting(null)} />}
     </div>
   );
 }

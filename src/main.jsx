@@ -102,9 +102,7 @@ const CommunitiesPage = lazy(() => import("./app/pages/CommunitiesPage"));
 const CommunityPage = lazy(() => import("./app/pages/CommunityPage"));
 const FlashesPage = lazy(() => import("./app/pages/FlashesPage"));
 const FlashPage = lazy(() => import("./app/pages/FlashPage"));
-// Messages stay in the app for now (to be discussed). The web version is kept
-// (app/pages/MessagesPage.jsx) — swap the /messages elements back to switch it on.
-const AppOnlyPage = lazy(() => import("./app/pages/AppOnlyPage"));
+const MessagesPage = lazy(() => import("./app/pages/MessagesPage"));
 const SavedPage = lazy(() => import("./app/pages/SavedPage"));
 const HashtagPage = lazy(() => import("./app/pages/HashtagPage"));
 const CreateCommunityPage = lazy(() => import("./app/pages/CreateCommunityPage"));
@@ -163,8 +161,9 @@ ReactDOM.createRoot(document.getElementById("root")).render(
             <Route path="/account"            element={<AccountPage />} />
             <Route path="/account/:section"   element={<AccountPage />} />
             <Route path="/notifications"      element={<NotificationsPage />} />
-            <Route path="/messages"                             element={<AppOnlyPage feature="messages" />} />
-            <Route path="/messages/:conversationId"             element={<AppOnlyPage feature="messages" />} />
+            <Route path="/messages"                             element={<MessagesPage />} />
+            <Route path="/messages/requests"                    element={<MessagesPage requests />} />
+            <Route path="/messages/:conversationId"             element={<MessagesPage />} />
             <Route path="/communities"                          element={<CommunitiesPage />} />
             <Route path="/communities/new"                      element={<CreateCommunityPage />} />
             <Route path="/join-community/:code"                 element={<JoinCommunityPage />} />
