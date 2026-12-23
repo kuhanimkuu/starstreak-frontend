@@ -48,7 +48,10 @@ async function invoke(fn, body, fallback) {
 // ── You ──────────────────────────────────────────────────────────────────────
 
 export async function fetchMe() {
-  const { data: { user } } = await supabase.auth.getUser();
+  // The saved sign-in (no server round trip); every query below is still
+  // checked by the database as this user.
+  const { data: { session } } = await supabase.auth.getSession();
+  const user = session?.user;
   if (!user) return { me: null, hiddenPostIds: new Set(), mutedPostIds: new Set(), following: new Set() };
   const [{ data: me }, { data: hidden }, { data: follows }] = await Promise.all([
     supabase.from("me").select(ME_COLUMNS).maybeSingle(),

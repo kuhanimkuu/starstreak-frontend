@@ -5,6 +5,35 @@ import { reportDeviceSignIn } from "../lib/deviceSignIn";
 
 const AuthContext = createContext(null);
 
+// A copy of your profile on this browser, so signed-in pages open straight
+// away instead of waiting for the server (the app does the same since build
+// 47). The server's answer still replaces it a moment later. Email is never
+// saved; the copy is removed on sign-out.
+const SAVED = "ss_profile_v1_";
+function readSavedProfile(uid) {
+  try {
+    const row = JSON.parse(localStorage.getItem(SAVED + uid) || "null");
+    return row && row.firebase_uid === uid ? row : null;
+  } catch {
+    return null;
+  }
+}
+function saveProfile(uid, row) {
+  try {
+    if (row) {
+      const { email: _email, ...rest } = row;
+      localStorage.setItem(SAVED + uid, JSON.stringify(rest));
+    } else {
+      localStorage.removeItem(SAVED + uid);
+    }
+  } catch { /* storage blocked: just no head start */ }
+}
+function forgetSavedProfiles() {
+  try {
+    Object.keys(localStorage).filter((k) => k.startsWith(SAVED)).forEach((k) => localStorage.removeItem(k));
+  } catch { /* storage blocked */ }
+}
+
 /**
  * The signed-in account. Like the phone app, a new account (email code or
  * Google) has no profile until the person finishes set-up on /welcome
@@ -23,14 +52,22 @@ export function AuthProvider({ children }) {
 
   const loadProfile = useCallback(async (uid) => {
     const seq = ++loadSeq.current;
-    setProfileState((s) => (s === "ready" ? s : "loading"));
+    const saved = readSavedProfile(uid);
+    if (saved) {
+      setProfile((p) => (p?.firebase_uid === uid ? p : saved));
+      setProfileState("ready");
+    } else {
+      setProfileState((s) => (s === "ready" ? s : "loading"));
+    }
     const { data, error } = await supabase.rpc("get_website_profile", { p_firebase_uid: uid });
     if (seq !== loadSeq.current) return;
     if (error) {
-      setProfileState("error");
+      // Keep the saved copy when the server can't be reached.
+      if (!saved) setProfileState("error");
       return;
     }
     const row = data?.[0] || null;
+    saveProfile(uid, row);
     setProfile(row);
     setProfileState(row ? "ready" : "missing");
   }, []);
@@ -52,6 +89,7 @@ export function AuthProvider({ children }) {
         if (event !== "TOKEN_REFRESHED") loadProfile(session.user.id).catch(() => setProfileState("error"));
       } else {
         loadSeq.current++;
+        forgetSavedProfiles();
         setProfile(null);
         setProfileState("none");
       }

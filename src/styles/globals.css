@@ -3,7 +3,7 @@
    Dark-first like the app: night navy (#0A0B1E) surfaces, star-white text,
    flare orange → amber → gold accents, starfield + shooting-star motifs.
    ===================================================================== */
-@import url("https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&display=swap");
+/* Outfit is loaded by a <link> in index.html (an @import here waited for this file first). */
 
 @tailwind base;
 @tailwind components;

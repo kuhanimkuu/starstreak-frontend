@@ -34,6 +34,7 @@ import ShortPostLink from "./pages/deeplinks/ShortPostLink";
 import ShortSpaceLink from "./pages/deeplinks/ShortSpaceLink";
 import DeepLinkHandler from "./components/DeepLinkHandler";
 import HostGate from "./components/HostGate";
+import { isAppPath, redirectFor } from "./lib/hosts";
 import ProfileLink from "./pages/deeplinks/ProfileLink";
 import InviteLink from "./pages/deeplinks/InviteLink";
 import CommunityInviteLink from "./pages/deeplinks/CommunityInviteLink";
@@ -111,6 +112,30 @@ const AccountPage = lazy(() => import("./app/pages/AccountPage"));
 const JoinCommunityPage = lazy(() => import("./app/pages/JoinCommunityPage"));
 const JoinGroupPage = lazy(() => import("./app/pages/JoinGroupPage"));
 const VideosPage = lazy(() => import("./app/pages/VideosPage"));
+
+// Opening a web-app page: fetch the code for its first screen now, alongside
+// this script, instead of one lazy step after another (each step was another
+// round trip before anything showed). Same files the lazy() imports load.
+{
+  const path = window.location.pathname;
+  if (isAppPath(path) && !redirectFor(path)) {
+    import("./app/AppRoute");
+    import("./app/AppShell");
+    import("./app/components/Feed");
+    const first = [
+      [/^\/(home)?\/?$/, () => import("./app/pages/HomePage")],
+      [/^\/messages/, () => import("./app/pages/MessagesPage")],
+      [/^\/communities\/?$/, () => import("./app/pages/CommunitiesPage")],
+      [/^\/communities\/[^/]+/, () => import("./app/pages/CommunityPage")],
+      [/^\/flashes\/?$/, () => import("./app/pages/FlashesPage")],
+      [/^\/flashes\/[^/]+/, () => import("./app/pages/FlashPage")],
+      [/^\/notifications/, () => import("./app/pages/NotificationsPage")],
+      [/^\/profile\//, () => import("./app/pages/ProfilePage")],
+      [/^\/post\//, () => import("./app/pages/PostPage")],
+    ].find(([re]) => re.test(path));
+    first?.[1]().catch(() => {});
+  }
+}
 
 import "./styles/globals.css";
 
