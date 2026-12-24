@@ -284,8 +284,8 @@ function ForwardDialog({ m, onClose }) {
   );
 }
 
-/** A message's actions, opening upwards beside it. */
-function MessageMenu({ items, side, down, onClose }) {
+/** A message's actions, opening beside it (`left`: px from its buttons, kept inside the chat). */
+function MessageMenu({ items, left, down, onClose }) {
   const ref = useRef(null);
   useEffect(() => {
     const away = (e) => !ref.current?.contains(e.target) && onClose();
@@ -295,7 +295,7 @@ function MessageMenu({ items, side, down, onClose }) {
     return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
   }, [onClose]);
   return (
-    <div ref={ref} role="menu" className={`absolute ${down ? "top-8" : "bottom-8"} z-30 w-56 overflow-hidden rounded-2xl border border-line bg-night-800 py-1 shadow-night ${side}`}>
+    <div ref={ref} role="menu" style={{ left }} className={`absolute ${down ? "top-8" : "bottom-8"} z-30 w-56 overflow-hidden rounded-2xl border border-line bg-night-800 py-1 shadow-night`}>
       {items.map(({ icon: Icon, label, onClick, danger }) => (
         <button key={label} role="menuitem" onClick={() => { onClose(); onClick(); }}
                 className={`flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm hover:bg-night-700 ${danger ? "text-red-400" : "text-star"}`}>
@@ -608,6 +608,15 @@ function Chat({ conversationId, keys }) {
 
   // Menus open downwards when there isn't room above (messages near the top).
   const opensDown = (e) => e.currentTarget.getBoundingClientRect().top - (scroller.current?.getBoundingClientRect().top ?? 0) < 300;
+  // Both popups are about 14rem wide; the chat area cuts off anything past its
+  // edges, so start from the wanted side and shift until it fits.
+  const popupLeft = (e, alignRight) => {
+    const width = 14.25 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const buttons = e.currentTarget.parentElement.getBoundingClientRect();
+    const area = scroller.current.getBoundingClientRect();
+    const wanted = alignRight ? buttons.right - width : buttons.left;
+    return Math.max(area.left + 8, Math.min(wanted, area.left + scroller.current.clientWidth - width - 8)) - buttons.left;
+  };
 
   const matches = search ? searchLoaded(messages || [], search) : [];
   useEffect(() => { setHit(0); }, [search]);
@@ -744,17 +753,17 @@ function Chat({ conversationId, keys }) {
                   </div>
                   {/* Hover actions */}
                   <div className={`relative flex opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 max-sm:opacity-100 ${mine ? "order-1" : ""}`}>
-                    <button onClick={(e) => setPicker(picker?.id === m.id ? null : { id: m.id, down: opensDown(e) })} className="grid h-7 w-7 place-items-center rounded-full text-dust hover:bg-night-700 hover:text-star" aria-label="React"><FiSmile /></button>
+                    <button onClick={(e) => setPicker(picker?.id === m.id ? null : { id: m.id, down: opensDown(e), left: popupLeft(e, mine) })} className="grid h-7 w-7 place-items-center rounded-full text-dust hover:bg-night-700 hover:text-star" aria-label="React"><FiSmile /></button>
                     <button onClick={() => { setReplyTo(m); textBox.current?.focus(); }} className="grid h-7 w-7 place-items-center rounded-full text-dust hover:bg-night-700 hover:text-star max-sm:hidden" aria-label="Reply"><FiCornerUpLeft /></button>
-                    <button onClick={(e) => setMenu(menu?.id === m.id ? null : { id: m.id, down: opensDown(e) })} className="grid h-7 w-7 place-items-center rounded-full text-dust hover:bg-night-700 hover:text-star" aria-label="More"><FiMoreHorizontal /></button>
+                    <button onClick={(e) => setMenu(menu?.id === m.id ? null : { id: m.id, down: opensDown(e), left: popupLeft(e, false) })} className="grid h-7 w-7 place-items-center rounded-full text-dust hover:bg-night-700 hover:text-star" aria-label="More"><FiMoreHorizontal /></button>
                     {picker?.id === m.id && (
-                      <div className={`absolute ${picker.down ? "top-8" : "bottom-8"} z-20 flex gap-1 rounded-full border border-line bg-night-800 p-1.5 shadow-night ${mine ? "right-0" : "left-0"}`}>
+                      <div style={{ left: picker.left }} className={`absolute ${picker.down ? "top-8" : "bottom-8"} z-20 flex gap-1 rounded-full border border-line bg-night-800 p-1.5 shadow-night`}>
                         {QUICK_REACTIONS.map((e) => (
                           <button key={e} onClick={() => onReact(m, e)} className={`grid h-8 w-8 place-items-center rounded-full text-lg hover:bg-night-700 ${myReaction === e ? "bg-flare/20" : ""}`}>{e}</button>
                         ))}
                       </div>
                     )}
-                    {menu?.id === m.id && <MessageMenu items={items} side={mine ? "left-0" : "right-0"} down={menu.down} onClose={() => setMenu(null)} />}
+                    {menu?.id === m.id && <MessageMenu items={items} left={menu.left} down={menu.down} onClose={() => setMenu(null)} />}
                   </div>
                 </div>
               </div>

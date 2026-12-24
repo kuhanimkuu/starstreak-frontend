@@ -46,6 +46,17 @@ export function AppSessionProvider({ children }) {
     fetchAppFlags().then(setFlags);
   }, []);
 
+  // Web-only accounts need a message key before anyone can write to them.
+  // Late and in the background, so it never slows the first screen.
+  const profileId = me?.firebase_uid;
+  useEffect(() => {
+    if (!profileId || profileId !== user?.id) return;
+    const t = setTimeout(() => {
+      import("./lib/messaging").then((m) => m.ensureMessageKey(profileId)).catch(() => {});
+    }, 3000);
+    return () => clearTimeout(t);
+  }, [profileId, user?.id]);
+
   // Unread notification badge: live via Realtime, re-counted every minute as
   // a fallback (and whenever the tab comes back into view).
   const refreshUnread = useCallback(() => {

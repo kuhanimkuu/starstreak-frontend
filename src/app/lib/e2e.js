@@ -11,8 +11,9 @@
  *             HMAC-SHA256(salt, userId + ':nexora_pk_backup_v2:iv')
  *
  * The private key is restored from the owner-only backup each session and
- * kept only in memory as a non-extractable CryptoKey. The web app never
- * generates or uploads a key pair — that would replace the phone's.
+ * kept only in memory as a non-extractable CryptoKey. The web app only makes
+ * a key pair for an account that has none at all (never used the phone app),
+ * and never replaces an existing one; the phone then restores that same key.
  */
 
 const subtle = globalThis.crypto.subtle;
@@ -44,6 +45,11 @@ function bigToB64Url(n) {
   const bytes = new Uint8Array(hex.length / 2);
   for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
   return bytesToB64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function b64UrlToDecimal(s) {
+  const bytes = b64ToBytes(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "="));
+  return BigInt(`0x${[...bytes].map((b) => b.toString(16).padStart(2, "0")).join("")}`).toString();
 }
 
 function modInverse(a, m) {
@@ -104,6 +110,27 @@ export async function decryptBackup(userId, encryptedB64, saltB64) {
   const aes = await subtle.importKey("raw", keyBytes, { name: "AES-CBC" }, false, ["decrypt"]);
   const plain = await subtle.decrypt({ name: "AES-CBC", iv }, aes, b64ToBytes(encryptedB64));
   return dec.decode(plain);
+}
+
+/** Encrypt a private key PEM as a user_key_backups row (EncryptionService._backupPrivateKey). */
+export async function encryptBackup(userId, pem) {
+  const salt = globalThis.crypto.getRandomValues(new Uint8Array(32));
+  const keyBytes = await hmac(salt, `${userId}${BACKUP_SUFFIX}`);
+  const iv = (await hmac(salt, `${userId}${BACKUP_SUFFIX}:iv`)).slice(0, 16);
+  const aes = await subtle.importKey("raw", keyBytes, { name: "AES-CBC" }, false, ["encrypt"]);
+  const cipher = await subtle.encrypt({ name: "AES-CBC", iv }, aes, enc.encode(pem));
+  return { encrypted_private_key: bytesToB64(cipher), encrypted_private_key_salt: bytesToB64(salt) };
+}
+
+/** A new RSA-2048 private key in the app's text format (encodePrivateKeyToPem). */
+export async function generatePrivatePem() {
+  const pair = await subtle.generateKey(
+    { ...RSA, modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]) }, true, ["encrypt", "decrypt"],
+  );
+  const jwk = await subtle.exportKey("jwk", pair.privateKey);
+  return bytesToB64(enc.encode(JSON.stringify({
+    modulus: b64UrlToDecimal(jwk.n), exponent: b64UrlToDecimal(jwk.d), p: b64UrlToDecimal(jwk.p), q: b64UrlToDecimal(jwk.q),
+  })));
 }
 
 // ── messages ─────────────────────────────────────────────────────────────────

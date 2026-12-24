@@ -1,5 +1,7 @@
 import { supabase } from "../../lib/supabase";
-import { DECRYPT_FAILED, decryptBackup, decryptMessageRow, encryptForBoth, importPrivateKey, publicPemFor } from "./e2e";
+import {
+  DECRYPT_FAILED, decryptBackup, decryptMessageRow, encryptBackup, encryptForBoth, generatePrivatePem, importPrivateKey, publicPemFor,
+} from "./e2e";
 import { chatMediaPath } from "./chatMedia";
 import { uploadCommunityImage } from "./communities";
 import { usableStickerPacks } from "./creators";
@@ -74,20 +76,49 @@ export async function forgetWebDevice(myId) {
   unlockCache = { id: null, promise: null };
 }
 
+const readBackup = async (myId) => {
+  const { data, error } = await supabase
+    .from("user_key_backups")
+    .select("encrypted_private_key, encrypted_private_key_salt")
+    .eq("user_id", myId)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+};
+
+/**
+ * First key for an account that has only ever used the web. Does nothing when
+ * the account has any trace of a key (public key, device key or backup row).
+ * The backup is INSERTED, never overwritten: if the phone or another tab got
+ * there first, the insert is refused and their key is the one we go on to use.
+ */
+async function createFirstKey(myId) {
+  const [user, devices] = await Promise.all([
+    supabase.from("users").select("firebase_uid, public_key").eq("firebase_uid", myId).maybeSingle(),
+    supabase.from("user_device_keys").select("device_id").eq("user_id", myId).limit(1),
+  ]);
+  if (user.error || devices.error) throw user.error || devices.error; // unknown is not "none"
+  if (!user.data || user.data.public_key || devices.data.length) return;
+  const { error } = await supabase
+    .from("user_key_backups")
+    .insert({ user_id: myId, ...(await encryptBackup(myId, await generatePrivatePem())), updated_at: nowIso() });
+  if (error && error.code !== "23505") throw error;
+}
+
 /**
  * Unlock encrypted messages in this browser: restore the private key from
  * your owner-only backup (the same one the phone app restores from) and
- * register this browser so new messages are encrypted for it too.
+ * register this browser so new messages are encrypted for it too. An account
+ * with no key yet gets its first one here.
  * Returns { state: "ready", privateKey, deviceId } | { state: "no-backup" } | { state: "error", message }.
  */
 export async function unlockMessages(myId) {
   try {
-    const { data: row, error } = await supabase
-      .from("user_key_backups")
-      .select("encrypted_private_key, encrypted_private_key_salt")
-      .eq("user_id", myId)
-      .maybeSingle();
-    if (error) throw error;
+    let row = await readBackup(myId);
+    if (!row) {
+      await createFirstKey(myId);
+      row = await readBackup(myId);
+    }
     if (!row?.encrypted_private_key) return { state: "no-backup" };
 
     const pem = await decryptBackup(myId, row.encrypted_private_key, row.encrypted_private_key_salt);
@@ -95,11 +126,21 @@ export async function unlockMessages(myId) {
 
     // Register this browser with the matching public key (never replace the
     // account's main key — that belongs to the phone).
-    const { data: u } = await supabase.from("users").select("public_key").eq("firebase_uid", myId).maybeSingle();
+    const { data: u, error: userError } = await supabase.from("users").select("public_key").eq("firebase_uid", myId).maybeSingle();
     let publicPem = publicPemFor(modulus);
     try {
       if (u?.public_key && JSON.parse(atob(u.public_key)).modulus === String(modulus)) publicPem = u.public_key;
     } catch { /* keep the derived one */ }
+    // A key made on the web: publish its public half (the phone needs it to
+    // restore the backup). Only ever fills an empty column.
+    if (!userError && u && !u.public_key) {
+      const { error } = await supabase
+        .from("users")
+        .update({ public_key: publicPem, public_key_updated_at: nowIso() })
+        .eq("firebase_uid", myId)
+        .is("public_key", null);
+      if (error) throw error;
+    }
     const deviceId = webDeviceId();
     await supabase.from("user_device_keys").upsert(
       { user_id: myId, device_id: deviceId, public_key: publicPem, last_seen_at: nowIso() },
@@ -114,8 +155,24 @@ export async function unlockMessages(myId) {
 // One unlock per page load, shared by every screen that shows messages.
 let unlockCache = { id: null, promise: null };
 export function sharedUnlock(myId) {
-  if (unlockCache.id !== myId) unlockCache = { id: myId, promise: unlockMessages(myId) };
+  if (unlockCache.id !== myId) {
+    const promise = unlockMessages(myId);
+    unlockCache = { id: myId, promise };
+    // Don't remember a failure (a dropped connection): the next screen tries again.
+    promise.then((k) => {
+      if (k.state === "error" && unlockCache.promise === promise) unlockCache = { id: null, promise: null };
+    });
+  }
   return unlockCache.promise;
+}
+
+/**
+ * Soon after sign-in: make sure people can message you, even if you never open
+ * Messages here. One small check; accounts that have a key are left alone.
+ */
+export async function ensureMessageKey(myId) {
+  const { data, error } = await supabase.from("users").select("firebase_uid, public_key").eq("firebase_uid", myId).maybeSingle();
+  if (!error && data && !data.public_key) await sharedUnlock(myId);
 }
 
 async function deviceKeysFor(userId) {
